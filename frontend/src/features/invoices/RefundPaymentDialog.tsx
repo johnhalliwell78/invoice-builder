@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isAxiosError } from 'axios';
+import { toastApiError } from '@/lib/toastApiError';
 import { toast } from 'sonner';
 
 import { useReversePayment } from '@/hooks/useInvoices';
@@ -9,7 +9,6 @@ import { Modal } from '@/components/Modal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import type { ProblemDetail } from '@/types/api';
 
 const REASONS: ReversalReason[] = ['REFUND', 'DISPUTE', 'ADJUSTMENT'];
 
@@ -34,6 +33,7 @@ export function RefundPaymentDialog({ open, onClose, payment, reversible }: Prop
   if (open && !wasOpen) {
     setWasOpen(true);
     setAmount(reversible);
+    setNote('');
   } else if (!open && wasOpen) {
     setWasOpen(false);
   }
@@ -49,8 +49,7 @@ export function RefundPaymentDialog({ open, onClose, payment, reversible }: Prop
       setNote('');
       onClose();
     } catch (err) {
-      const detail = isAxiosError<ProblemDetail>(err) ? err.response?.data?.detail : undefined;
-      toast.error(detail ?? t('auth.errors.default'));
+      toastApiError(err, t('auth.errors.default'));
     }
   }
 
@@ -63,12 +62,12 @@ export function RefundPaymentDialog({ open, onClose, payment, reversible }: Prop
     >
       <div className="space-y-4">
         <div className="space-y-1.5">
-          <Label>{t('payments.fields.amount')}</Label>
-          <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <Label htmlFor="refund-amount">{t('payments.fields.amount')}</Label>
+          <Input id="refund-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </div>
         <div className="space-y-1.5">
-          <Label>{t('payments.reversal.reason')}</Label>
-          <select
+          <Label htmlFor="refund-reason">{t('payments.reversal.reason')}</Label>
+          <select id="refund-reason"
             className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             value={reason}
             onChange={(e) => setReason(e.target.value as ReversalReason)}
@@ -81,14 +80,14 @@ export function RefundPaymentDialog({ open, onClose, payment, reversible }: Prop
           </select>
         </div>
         <div className="space-y-1.5">
-          <Label>{t('payments.fields.note')}</Label>
-          <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
+          <Label htmlFor="refund-note">{t('payments.fields.note')}</Label>
+          <Input id="refund-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
         </div>
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="button" disabled={reverse.isPending} onClick={() => void submit()}>
+          <Button type="button" disabled={reverse.isPending || !/^\d{1,13}(?:\.\d{1,2})?$/.test(amount) || Number(amount) <= 0 || Number(amount) > Number(reversible)} onClick={() => void submit()}>
             {reverse.isPending ? t('common.saving') : t('payments.reversal.confirm')}
           </Button>
         </div>

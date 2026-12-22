@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isAxiosError } from 'axios';
+import { toastApiError } from '@/lib/toastApiError';
 import { toast } from 'sonner';
 
 import { useRecordPayment } from '@/hooks/useInvoices';
@@ -10,7 +10,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { todayIso } from '@/lib/format';
-import type { ProblemDetail } from '@/types/api';
 
 const METHODS: PaymentMethod[] = ['BANK_TRANSFER', 'CARD', 'CASH', 'PAYPAL', 'OTHER'];
 
@@ -37,6 +36,7 @@ export function RecordPaymentDialog({ open, onClose, invoiceId, invoiceNumber, b
   if (open && !wasOpen) {
     setWasOpen(true);
     setAmount(balance);
+    setNote('');
     setPaidOn(todayIso());
   } else if (!open && wasOpen) {
     setWasOpen(false);
@@ -54,8 +54,7 @@ export function RecordPaymentDialog({ open, onClose, invoiceId, invoiceNumber, b
       setNote('');
       onClose();
     } catch (err) {
-      const detail = isAxiosError<ProblemDetail>(err) ? err.response?.data?.detail : undefined;
-      toast.error(detail ?? t('auth.errors.default'));
+      toastApiError(err, t('auth.errors.default'));
     }
   }
 
@@ -68,12 +67,12 @@ export function RecordPaymentDialog({ open, onClose, invoiceId, invoiceNumber, b
     >
       <div className="space-y-4">
         <div className="space-y-1.5">
-          <Label>{t('payments.fields.amount')}</Label>
-          <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <Label htmlFor="payment-amount">{t('payments.fields.amount')}</Label>
+          <Input id="payment-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </div>
         <div className="space-y-1.5">
-          <Label>{t('payments.fields.method')}</Label>
-          <select
+          <Label htmlFor="payment-method">{t('payments.fields.method')}</Label>
+          <select id="payment-method"
             className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             value={method}
             onChange={(e) => setMethod(e.target.value as PaymentMethod)}
@@ -86,8 +85,8 @@ export function RecordPaymentDialog({ open, onClose, invoiceId, invoiceNumber, b
           </select>
         </div>
         <div className="space-y-1.5">
-          <Label>{t('payments.fields.paidOn')}</Label>
-          <Input
+          <Label htmlFor="payment-paidOn">{t('payments.fields.paidOn')}</Label>
+          <Input id="payment-paidOn"
             type="date"
             max={todayIso()}
             value={paidOn}
@@ -95,14 +94,14 @@ export function RecordPaymentDialog({ open, onClose, invoiceId, invoiceNumber, b
           />
         </div>
         <div className="space-y-1.5">
-          <Label>{t('payments.fields.note')}</Label>
-          <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
+          <Label htmlFor="payment-note">{t('payments.fields.note')}</Label>
+          <Input id="payment-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
         </div>
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="button" disabled={record.isPending} onClick={() => void submit()}>
+          <Button type="button" disabled={record.isPending || !/^\d{1,13}(?:\.\d{1,2})?$/.test(amount) || Number(amount) <= 0 || Number(amount) > Number(balance)} onClick={() => void submit()}>
             {record.isPending ? t('common.saving') : t('payments.dialog.confirm')}
           </Button>
         </div>

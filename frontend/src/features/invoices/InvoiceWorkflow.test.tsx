@@ -1,0 +1,403 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@/i18n';
+import * as api from '@/api/invoices';
+import type { Invoice } from '@/types/api';
+import InvoiceDetailPage from './InvoiceDetailPage';
+import InvoiceFormPage from './InvoiceFormPage';
+import InvoiceListPage from './InvoiceListPage';
+
+vi.mock('@/api/invoices', async (original) => ({
+  ...await original<typeof api>(),
+  getInvoice: vi.fn(),
+  listInvoices: vi.fn(),
+  listPayments: vi.fn(),
+  listReversals: vi.fn(),
+  listReminders: vi.fn(),
+  previewTotals: vi.fn(),
+  updateInvoice: vi.fn(),
+  recordPayment: vi.fn(),
+}));
+vi.mock('@/api/audit', () => ({ listEntityAudit: () => Promise.resolve([]) }));
+vi.mock('@/api/products', () => ({ listProducts: () => Promise.resolve({ content: [] }) }));
+vi.mock('@/api/customers', () => ({ getCustomer: () => Promise.resolve({ name: 'Client' }) }));
+vi.mock('@/api/tenant', () => ({ getTenant: () => Promise.resolve({ defaultCurrency: 'EUR', defaultTemplate: 'modern' }) }));
+
+const invoice: Invoice = {
+  id: 'i1',
+  invoiceNumber: 'INV-1',
+  customerId: '00000000-0000-4000-8000-000000000001',
+  docType: 'INVOICE',
+  status: 'SENT',
+  convertedInvoiceId: null,
+  creditedInvoiceId: null,
+  currency: 'EUR',
+  subtotal: '100.00',
+  taxTotal: '0.00',
+  discountAmount: '0.00',
+  total: '100.00',
+  amountPaid: '5.00',
+  creditedAmount: '20.00',
+  amountDue: '75.00',
+  overpayment: '0.00',
+  issueDate: '2026-07-01',
+  dueDate: '2026-07-31',
+  notes: null,
+  terms: null,
+  template: 'classic',
+  publicToken: null,
+  sentAt: null,
+  viewedAt: null,
+  paidAt: null,
+  createdAt: '2026-07-01T00:00:00Z',
+  updatedAt: '2026-07-01T00:00:00Z',
+  lineItems: [{ description: 'Item', quantity: '1', unitPrice: '100.00', taxRate: '0', discountPercent: '0' }],
+};
+const credit: Invoice = {
+  ...invoice, id: 'c1', docType: 'CREDIT_NOTE', invoiceNumber: 'CN-1', creditedInvoiceId: 'i1',
+  status: 'DRAFT', creditedAmount: '0.00', amountPaid: '0.00', amountDue: '0.00',
+};
+
+function open(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/invoices" element={<InvoiceListPage />} />
+          <Route path="/invoices/new" element={<InvoiceFormPage />} />
+          <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
+          <Route path="/credit-notes/:id" element={<InvoiceDetailPage />} />
+          <Route path="/credit-notes/:id/edit" element={<InvoiceFormPage docType="CREDIT_NOTE" />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return userEvent.setup();
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(api.getInvoice).mockResolvedValue(invoice);
+  vi.mocked(api.listPayments).mockResolvedValue([]);
+  vi.mocked(api.listReversals).mockResolvedValue([]);
+  vi.mocked(api.listReminders).mockResolvedValue([]);
+  vi.mocked(api.previewTotals).mockResolvedValue(invoice);
+});
+
+describe('invoice settlement', () => {
+  it('refreshes receipts, audit, dashboard and report data when a payment is recorded', async () => {
+    const client = new QueryClient();
+    client.setQueryData(['dashboard'], {});
+    client.setQueryData(['reports', 'tax-summary'], {});
+    vi.mocked(api.recordPayment).mockResolvedValue({
+      id: 'p1', amount: '75.00', paidOn: '2026-07-15', method: 'BANK_TRANSFER',
+      note: null, createdAt: invoice.createdAt,
+    });
+    const user = open('/invoices/i1', client);
+    await user.click(await screen.findByRole('button', { name: 'Record payment' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const confirm = dialog.getByRole('button', { name: 'Record payment' });
+    const amount = dialog.getByLabelText('Amount');
+    await user.clear(amount);
+    await user.type(amount, '75.01');
+    expect(confirm).toBeDisabled();
+    await user.clear(amount);
+    await user.type(amount, '75.00');
+    const auditBefore = client.getQueryState(['audit', 'Invoice', 'i1'])?.dataUpdateCount;
+    await user.click(confirm);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.recordPayment).toHaveBeenCalledWith('i1', expect.objectContaining({ amount: '75.00' }));
+    expect(api.listPayments).toHaveBeenCalledTimes(2);
+    expect(api.listReversals).toHaveBeenCalledTimes(2);
+    expect(client.getQueryState(['dashboard'])?.isInvalidated).toBe(true);
+    expect(client.getQueryState(['reports', 'tax-summary'])?.isInvalidated).toBe(true);
+    expect(client.getQueryState(['audit', 'Invoice', 'i1'])?.dataUpdateCount).toBeGreaterThan(auditBefore ?? 0);
+  });
+
+  it('prevents refunds above the unreversed amount', async () => {
+    vi.mocked(api.listPayments).mockResolvedValue([{
+      id: 'p1', amount: '10.00', paidOn: '2026-07-15', method: 'BANK_TRANSFER',
+      note: null, createdAt: invoice.createdAt,
+    }]);
+    vi.mocked(api.listReversals).mockResolvedValue([{
+      id: 'r1', paymentId: 'p1', amount: '5.00', reason: 'REFUND', note: null, createdAt: invoice.createdAt,
+    }]);
+    const user = open('/invoices/i1');
+    await user.click(await screen.findByRole('button', { name: /Refund/ }));
+    const dialog = within(screen.getByRole('dialog'));
+    const input = dialog.getByLabelText('Amount');
+    expect(input).toHaveValue('5.00');
+    await user.clear(input);
+    await user.type(input, '5.01');
+    expect(dialog.getByRole('button', { name: 'Record refund' })).toBeDisabled();
+  });
+
+  it('preserves unsaved draft edits after a background refetch', async () => {
+    vi.mocked(api.getInvoice).mockResolvedValue(credit);
+    const client = new QueryClient();
+    const user = open('/credit-notes/c1/edit', client);
+    await screen.findByDisplayValue('100.00');
+    const price = screen.getByLabelText('Unit price 1');
+    await user.clear(price);
+    await user.type(price, '28.50');
+    await act(async () => {
+      client.setQueryData(['invoices', 'detail', 'c1'], { ...credit, updatedAt: '2026-08-05T00:00:00Z' });
+      await new Promise(resolve => window.setTimeout(resolve, 1));
+    });
+    expect(screen.getByLabelText('Unit price 1')).toHaveValue('28.50');
+  });
+
+  it('uses net due in detail and in the payment dialog, and blocks cancellation', async () => {
+    const user = open('/invoices/i1');
+    await screen.findByText('INV-1');
+    expect(screen.getByText('Outstanding balance').parentElement).toHaveTextContent('€75.00');
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Record payment' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByLabelText('Amount')).toHaveValue('75.00');
+  });
+
+  it('shows paid, credited, due and excess separately in the list', async () => {
+    const excess = { ...invoice, customerName: 'Client', id: 'i2', invoiceNumber: 'INV-2',
+      amountPaid: '84.00', amountDue: '0.00', overpayment: '4.00', status: 'PAID' as const };
+    vi.mocked(api.listInvoices).mockResolvedValue({
+      content: [{ ...invoice, customerName: 'Client' }, excess],
+      page: 0, size: 20, first: true, last: true, totalPages: 1, totalElements: 2,
+    });
+    open('/invoices');
+    const first = await screen.findByRole('row', { name: /INV-1/ });
+    expect(first).toHaveTextContent('€75.00');
+    expect(first).toHaveTextContent('€20.00');
+    expect(first).toHaveTextContent('€5.00');
+    expect(screen.getByRole('row', { name: /INV-2/ })).toHaveTextContent('€4.00');
+  });
+
+  it('restricts a linked draft to Issue and scoped editing', async () => {
+    vi.mocked(api.getInvoice).mockResolvedValue(credit);
+    vi.mocked(api.updateInvoice).mockResolvedValue(credit);
+    const user = open('/credit-notes/c1');
+    await screen.findByRole('button', { name: 'Issue credit note' });
+    expect(screen.queryByRole('button', { name: /Send|Duplicate/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await screen.findByDisplayValue('100.00');
+    const price = screen.getByLabelText('Unit price 1');
+    expect(screen.getByLabelText('Currency')).toHaveValue('EUR');
+    expect(screen.getByLabelText('Currency')).toBeDisabled();
+    expect(screen.getByLabelText('Customer')).toHaveAttribute('readonly');
+    await user.clear(price);
+    await user.type(price, '20');
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(api.updateInvoice).toHaveBeenCalledWith('c1', expect.objectContaining({
+      docType: 'CREDIT_NOTE', customerId: invoice.customerId, currency: 'EUR',
+      lineItems: [expect.objectContaining({ unitPrice: '20' })],
+    })));
+    await screen.findByRole('button', { name: 'Issue credit note' });
+  });
+
+  it('offers no collection, resend or cancel actions on an issued note', async () => {
+    vi.mocked(api.getInvoice).mockResolvedValue({ ...credit, status: 'SENT' });
+    open('/credit-notes/c1');
+    await screen.findByText('CN-1');
+    expect(screen.queryByRole('button', { name: /Record payment|paid|Resend|Cancel|Duplicate/ })).not.toBeInTheDocument();
+  });
+});
+
+it('previews the latest server calculation and never displays an obsolete response', async () => {
+  let resolve!: (value: Invoice) => void;
+  const first = new Promise<Invoice>((done) => { resolve = done; });
+  vi.mocked(api.previewTotals).mockReturnValueOnce(first);
+  const user = open('/invoices/new');
+  await waitFor(() => expect(screen.getByLabelText('Currency')).toHaveValue('EUR'));
+  expect(screen.getByLabelText('PDF template')).toHaveValue('modern');
+  await user.type(screen.getByLabelText('Description 1'), 'Fee');
+  await waitFor(() => expect(api.previewTotals).toHaveBeenCalledTimes(1));
+  const signal = vi.mocked(api.previewTotals).mock.calls[0][1];
+  const price = screen.getByLabelText('Unit price 1');
+  await user.clear(price);
+  expect(signal.aborted).toBe(true);
+  await user.type(price, '100');
+  const total = screen.getByRole('status', { name: 'Total' });
+  await waitFor(() => expect(total).toHaveTextContent('€100.00'));
+  await act(async () => {
+    resolve({ ...invoice, total: '2.00' });
+    await first;
+  });
+  expect(total).toHaveTextContent('€100.00');
+  vi.mocked(api.previewTotals).mockRejectedValueOnce(new Error('offline'));
+  await user.type(price, '1');
+  expect(total).not.toHaveTextContent('€100.00');
+  await waitFor(() => expect(total).toHaveTextContent('Could not load the preview.'));
+});
+
+it('lets an operator close a free invoice without offering payment or credit', async () => {
+  vi.mocked(api.getInvoice).mockResolvedValue({
+    ...invoice, total: '0.00', amountDue: '0.00', creditedAmount: '0.00', amountPaid: '0.00',
+  });
+  open('/invoices/i1');
+  await screen.findByText('INV-1');
+  expect(screen.queryByRole('button', { name: 'Record payment' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Credit note' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Mark paid' })).toBeEnabled();
+});
+
+it('does not replace an explicitly chosen currency when tenant defaults refresh', async () => {
+  const client = new QueryClient();
+  const user = open('/invoices/new', client);
+  await waitFor(() => expect(screen.getByLabelText('Currency')).toHaveValue('EUR'));
+  await user.selectOptions(screen.getByLabelText('Currency'), 'GBP');
+  await act(async () => {
+    client.setQueryData(['tenant'], { defaultCurrency: 'CAD', defaultTemplate: 'classic' });
+    await new Promise(resolve => window.setTimeout(resolve, 5));
+  });
+  expect(screen.getByLabelText('Currency')).toHaveValue('GBP');
+});
+
+it('uses refreshed draft prices while the form is still pristine', async () => {
+  const client = new QueryClient();
+  client.setQueryData(['invoices', 'detail', 'c1'], credit, { updatedAt: 1 });
+  vi.mocked(api.getInvoice).mockResolvedValue({
+    ...credit, updatedAt: '2026-08-05T00:00:00Z',
+    lineItems: [{ ...credit.lineItems[0], unitPrice: '20.00' }],
+  });
+  open('/credit-notes/c1/edit', client);
+  await waitFor(() => expect(screen.getByLabelText('Unit price 1')).toHaveValue('20.00'));
+});
+
+it('does not post a unit price with more precision than the draft API allows', async () => {
+  vi.mocked(api.getInvoice).mockResolvedValue(credit);
+  vi.mocked(api.updateInvoice).mockResolvedValue(credit);
+  const user = open('/credit-notes/c1/edit');
+  const price = await screen.findByDisplayValue('100.00');
+  await user.clear(price);
+  await user.type(price, '1.005');
+  await user.click(screen.getByRole('button', { name: 'Save draft' }));
+  expect(api.updateInvoice).not.toHaveBeenCalled();
+  expect(price).toHaveAttribute('aria-invalid', 'true');
+});
+
+it('shows late overpayment even after cancellation', async () => {
+  vi.mocked(api.getInvoice).mockResolvedValue({
+    ...invoice, status: 'CANCELLED', amountPaid: '25.00', creditedAmount: '0.00',
+    amountDue: '0.00', overpayment: '25.00',
+  });
+  open('/invoices/i1');
+  await screen.findByText('INV-1');
+  expect(screen.getByText('Overpayment').parentElement).toHaveTextContent('€25.00');
+});
+
+it('does not offer a full refund when reversal history failed to load', async () => {
+  vi.mocked(api.listPayments).mockResolvedValue([{
+    id: 'p1', amount: '10.00', paidOn: '2026-07-15', method: 'BANK_TRANSFER',
+    note: null, createdAt: invoice.createdAt,
+  }]);
+  vi.mocked(api.listReversals).mockRejectedValue(new Error('offline'));
+  open('/invoices/i1');
+  await screen.findByText('€10.00');
+  expect(screen.queryByRole('button', { name: /Refund/ })).not.toBeInTheDocument();
+});
+
+it('subtracts many reversals from a large receipt without losing cents', async () => {
+  vi.mocked(api.listPayments).mockResolvedValue([{
+    id: 'p1', amount: '8000000000001.00', paidOn: '2026-07-15', method: 'BANK_TRANSFER',
+    note: null, createdAt: invoice.createdAt,
+  }]);
+  vi.mocked(api.listReversals).mockResolvedValue(Array.from({ length: 26 }, (_, i) => ({
+    id: String(i), paymentId: 'p1', amount: i === 0 ? '8000000000000.00' : '0.01',
+    reason: 'REFUND', note: null, createdAt: invoice.createdAt,
+  })));
+  const user = open('/invoices/i1');
+  await user.click(await screen.findByRole('button', { name: /Refund/ }));
+  expect(within(screen.getByRole('dialog')).getByLabelText('Amount')).toHaveValue('0.75');
+});
+
+it('closes a payment dialog when browser history changes the invoice', async () => {
+  const client = new QueryClient();
+  vi.mocked(api.getInvoice).mockImplementation(id => Promise.resolve({
+    ...invoice, id, invoiceNumber: id === 'i1' ? 'INV-1' : 'INV-2',
+  }));
+  let back!: () => void;
+  function Page() {
+    const navigate = useNavigate();
+    back = () => navigate(-1);
+    return <InvoiceDetailPage />;
+  }
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/invoices/i2', '/invoices/i1']}>
+        <Routes><Route path="/invoices/:id" element={<Page />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Record payment' }));
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  act(() => back());
+  await screen.findByText('INV-2');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it('keeps focus when a typed quantity passes through the original value', async () => {
+  vi.mocked(api.getInvoice).mockResolvedValue(credit);
+  const user = open('/credit-notes/c1/edit');
+  await screen.findByDisplayValue('100.00');
+  const qty = screen.getByLabelText('Qty 1');
+  await user.clear(qty);
+  await user.type(qty, '12');
+  expect(screen.getByLabelText('Qty 1')).toHaveValue('12');
+});
+
+it('preserves signed prices and fractional quantities for the server calculation', async () => {
+  vi.mocked(api.getInvoice).mockResolvedValue(credit);
+  vi.mocked(api.updateInvoice).mockResolvedValue(credit);
+  const user = open('/credit-notes/c1/edit');
+  const price = await screen.findByDisplayValue('100.00');
+  await user.clear(price);
+  await user.type(price, '-0.50');
+  const qty = screen.getByLabelText('Qty 1');
+  await user.clear(qty);
+  await user.type(qty, '0.001');
+  const amounts = { lineItems: [{ unitPrice: '-0.50', quantity: '0.001' }] };
+  await waitFor(() => expect(vi.mocked(api.previewTotals).mock.calls.at(-1)?.[0]).toMatchObject(amounts));
+  await user.click(screen.getByRole('button', { name: 'Save draft' }));
+  await waitFor(() => expect(vi.mocked(api.updateInvoice).mock.calls.at(-1)?.[1]).toMatchObject(amounts));
+});
+
+it('hides cached balances and refund actions until the newly opened invoice and ledger arrive', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30000 } } });
+  const receipt: api.Payment = {
+    id: 'p1', amount: '5.00', paidOn: '2026-07-15', method: 'BANK_TRANSFER',
+    note: null, createdAt: invoice.createdAt,
+  };
+  client.setQueryData(['invoices', 'detail', invoice.id], invoice);
+  client.setQueryData(['invoices', 'payments', invoice.id], [receipt]);
+  client.setQueryData(['invoices', 'reversals', invoice.id], []);
+  client.setQueryData(['invoices', 'reminders', invoice.id], []);
+  let finish!: () => void;
+  vi.mocked(api.getInvoice).mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ ...invoice, amountDue: '65.00', amountPaid: '15.00' });
+  }));
+  vi.mocked(api.listPayments).mockResolvedValue([receipt, { ...receipt, id: 'p2', amount: '15.00' }]);
+  let reverse!: () => void;
+  vi.mocked(api.listReversals).mockImplementationOnce(() => new Promise(resolve => {
+    reverse = () => resolve([{
+      id: 'r1', paymentId: 'p1', amount: '5.00', reason: 'REFUND', note: null, createdAt: invoice.createdAt,
+    }]);
+  }));
+  open('/invoices/i1', client);
+  expect(screen.queryByRole('button', { name: 'Record payment' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Refund' })).toBeNull();
+  await act(() => Promise.resolve(finish()));
+  expect(await screen.findByText('€65.00')).toBeVisible();
+  await waitFor(() => expect(api.listReversals).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('button', { name: 'Refund' })).toBeNull();
+  await act(() => Promise.resolve(reverse()));
+  expect(await screen.findByText('−€5.00')).toBeVisible();
+  // Only the new receipt can be reversed.
+  expect(screen.getAllByRole('button', { name: 'Refund' })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Refund' }).parentElement).toHaveTextContent('€15.00');
+  expect(api.listReminders).toHaveBeenCalledOnce();
+  expect(api.listPayments).toHaveBeenCalledOnce();
+});

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { isAxiosError } from 'axios';
+import { toastApiError } from '@/lib/toastApiError';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRightLeft, Ban, Banknote, CheckCircle2, Copy, Eye, FileMinus, Pencil, Repeat, Send, Trash2, XCircle } from 'lucide-react';
 
@@ -25,6 +25,7 @@ import { useEntityAudit } from '@/hooks/useAudit';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/PageHeader';
+import { SettlementRows } from './SettlementRows';
 import { StatusBadge } from './StatusBadge';
 import { InvoicePreviewDialog } from './InvoicePreviewDialog';
 import { SendInvoiceDialog } from './SendInvoiceDialog';
@@ -33,17 +34,31 @@ import { RecordPaymentDialog } from './RecordPaymentDialog';
 import { RefundPaymentDialog } from './RefundPaymentDialog';
 import { formatCurrency, formatDate } from '@/lib/format';
 import type { Payment } from '@/api/invoices';
-import type { ProblemDetail } from '@/types/api';
 
 export default function InvoiceDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  // Browser history can replace the invoice while a payment dialog is open.
+  return <InvoiceDetail key={id} id={id} />;
+}
+
+function cents(value: string) {
+  // JSON may contain a number or a decimal string. Receipts and reversals
+  // are positive amounts with at most two decimal places.
+  const [whole, fraction = ''] = String(value).split('.');
+  return BigInt(whole + fraction.padEnd(2, '0'));
+}
+
+function InvoiceDetail({ id }: { id?: string }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { id } = useParams<{ id: string }>();
-  const { data: invoice, isPending, error } = useInvoice(id);
+  // A payment or reversal in another tab may be newer than the cached detail.
+  const detail = useInvoice(id, { refetchOnMount: 'always' });
+  const invoice = detail.isFetchedAfterMount && detail.isSuccess ? detail.data : undefined;
   const customer = useCustomer(invoice?.customerId);
-  const reminders = useReminders(id);
-  const payments = usePayments(id);
-  const reversals = useReversals(id);
+  const reminders = useReminders(invoice && invoice.docType !== 'CREDIT_NOTE' ? id : undefined);
+  const ledgerId = invoice?.docType === 'INVOICE' ? id : undefined;
+  const payments = usePayments(ledgerId);
+  const reversals = useReversals(ledgerId);
   const activity = useEntityAudit('Invoice', id);
 
   const markPaid = useMarkPaid();
@@ -62,10 +77,10 @@ export default function InvoiceDetailPage() {
   const [refundTarget, setRefundTarget] = useState<Payment | null>(null);
   const [sendMode, setSendMode] = useState<'send' | 'resend'>('send');
 
-  if (isPending) {
+  if (!detail.isFetchedAfterMount && !detail.isError) {
     return <div className="text-muted-foreground">{t('common.loading')}</div>;
   }
-  if (error || !invoice) {
+  if (!invoice) {
     return <div className="text-destructive">{t('common.loadFailed')}</div>;
   }
 
@@ -74,23 +89,34 @@ export default function InvoiceDetailPage() {
       await promise;
       toast.success(t(successKey));
     } catch (err) {
-      const detail = isAxiosError<ProblemDetail>(err) ? err.response?.data?.detail : undefined;
-      toast.error(detail ?? t('auth.errors.default'));
+      toastApiError(err, t('auth.errors.default'));
     }
   }
 
   const isEstimate = invoice.docType === 'ESTIMATE';
   const isCreditNote = invoice.docType === 'CREDIT_NOTE';
-  const base = isEstimate ? '/estimates' : '/invoices';
+  const base = isEstimate ? '/estimates' : isCreditNote ? '/credit-notes' : '/invoices';
   const isDraft = invoice.status === 'DRAFT';
   const openStatuses = isEstimate ? ['SENT', 'VIEWED'] : ['SENT', 'VIEWED', 'OVERDUE'];
-  const canMarkPaid = !isEstimate && openStatuses.includes(invoice.status);
-  const canCancel = openStatuses.includes(invoice.status);
-  const canResend = openStatuses.includes(invoice.status);
+  const canResend = !isCreditNote && openStatuses.includes(invoice.status);
+  const canMarkPaid = invoice.docType === 'INVOICE' && canResend;
+  const canCollect = canMarkPaid && Number(invoice.amountDue) > 0;
+  const canCancel = canResend && Number(invoice.amountPaid) === 0 && Number(invoice.creditedAmount) === 0;
   const canDecide = isEstimate && openStatuses.includes(invoice.status);
   const canConvert = isEstimate && invoice.status === 'APPROVED' && !invoice.convertedInvoiceId;
   const cur = invoice.currency;
-  const balance = (Number(invoice.total) - Number(invoice.amountPaid)).toFixed(2);
+  const balance = invoice.amountDue;
+  const reversed = new Map<string, bigint>();
+  const refunds = reversals.isFetchedAfterMount && reversals.isSuccess ? reversals.data : [];
+  for (const r of refunds) {
+    reversed.set(r.paymentId, (reversed.get(r.paymentId) ?? 0n) + cents(r.amount));
+  }
+  function refundable(payment: Payment) {
+    if (!reversals.isFetchedAfterMount || !reversals.isSuccess || !payments.isSuccess) return '0.00';
+    const left = cents(payment.amount) - (reversed.get(payment.id) ?? 0n);
+    if (left <= 0n) return '0.00';
+    return `${left / 100n}.${String(left % 100n).padStart(2, '0')}`;
+  }
 
   return (
     <div>
@@ -107,7 +133,7 @@ export default function InvoiceDetailPage() {
               <Eye className="mr-2 h-4 w-4" />
               {t('invoices.actions.preview')}
             </Button>
-            <Button
+            {!isCreditNote && <Button
               variant="outline"
               disabled={duplicate.isPending}
               onClick={() =>
@@ -121,7 +147,7 @@ export default function InvoiceDetailPage() {
             >
               <Copy className="mr-2 h-4 w-4" />
               {t('invoices.actions.duplicate')}
-            </Button>
+            </Button>}
             {isDraft && (
               <>
                 <Button variant="outline" onClick={() => navigate(`${base}/${invoice.id}/edit`)}>
@@ -132,35 +158,35 @@ export default function InvoiceDetailPage() {
                   variant="outline"
                   onClick={() =>
                     void (window.confirm(
-                      t(isEstimate ? 'estimates.deleteConfirm' : 'invoices.deleteConfirm', {
+                      t(isEstimate ? 'estimates.deleteConfirm' : isCreditNote ? 'creditNotes.deleteConfirm' : 'invoices.deleteConfirm', {
                         number: invoice.invoiceNumber,
                       }),
                     ) &&
                       action(
                         del.mutateAsync(invoice.id).then(() => navigate(base)),
-                        isEstimate ? 'estimates.deleted' : 'invoices.deleted',
+                        isEstimate ? 'estimates.deleted' : isCreditNote ? 'creditNotes.deleted' : 'invoices.deleted',
                       ))
                   }
                 >
                   <Trash2 className="mr-2 h-4 w-4 text-destructive" />
                   {t('common.delete')}
                 </Button>
-                <Button onClick={() => { setSendMode('send'); setSendOpen(true); }}>
+                {!isCreditNote && <Button onClick={() => { setSendMode('send'); setSendOpen(true); }}>
                   <Send className="mr-2 h-4 w-4" />
                   {t('invoices.actions.send')}
-                </Button>
+                </Button>}
               </>
             )}
-            {isCreditNote && isDraft && (
+            {isCreditNote && isDraft && invoice.creditedInvoiceId && (
               <Button
-                disabled={issueCredit.isPending}
+                disabled={issueCredit.isPending || Number(invoice.total) <= 0}
                 onClick={() => void action(issueCredit.mutateAsync(invoice.id), 'creditNotes.issued')}
               >
                 <CheckCircle2 className="mr-2 h-4 w-4" />
                 {t('creditNotes.actions.issue')}
               </Button>
             )}
-            {!isEstimate && !isCreditNote && !isDraft && (
+            {canCollect && (
               <Button
                 variant="outline"
                 disabled={createCredit.isPending}
@@ -218,14 +244,14 @@ export default function InvoiceDetailPage() {
                 {t('estimates.actions.convert')}
               </Button>
             )}
-            {canMarkPaid && (
-              <Button variant="outline" onClick={() => setPaymentOpen(true)}>
+            {canCollect && (
+              <Button variant="outline" disabled={markPaid.isPending} onClick={() => setPaymentOpen(true)}>
                 <Banknote className="mr-2 h-4 w-4" />
                 {t('payments.actions.record')}
               </Button>
             )}
             {canMarkPaid && (
-              <Button onClick={() => void action(markPaid.mutateAsync(invoice.id), 'invoices.markedPaid')}>
+              <Button disabled={markPaid.isPending} onClick={() => void action(markPaid.mutateAsync(invoice.id), 'invoices.markedPaid')}>
                 <CheckCircle2 className="mr-2 h-4 w-4" />
                 {t('invoices.actions.markPaid')}
               </Button>
@@ -253,14 +279,14 @@ export default function InvoiceDetailPage() {
       />
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+        <Card className="min-w-0 lg:col-span-2">
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle>{t('invoices.section.lineItems')}</CardTitle>
               <StatusBadge status={invoice.status} />
             </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-xs uppercase text-muted-foreground">
                 <tr>
@@ -297,18 +323,7 @@ export default function InvoiceDetailPage() {
               />
               <div className="my-2 border-t" />
               <Row label={t('invoices.totals.total')} value={formatCurrency(invoice.total, cur, i18n.language)} bold />
-              {Number(invoice.creditedAmount) > 0 && (
-                <Row
-                  label={t('creditNotes.credited')}
-                  value={formatCurrency(invoice.creditedAmount, cur, i18n.language)}
-                />
-              )}
-              {invoice.amountPaid && Number(invoice.amountPaid) > 0 && (
-                <Row
-                  label={t('invoices.totals.amountPaid')}
-                  value={formatCurrency(invoice.amountPaid, cur, i18n.language)}
-                />
-              )}
+              <SettlementRows invoice={invoice} />
             </div>
           </CardContent>
         </Card>
@@ -355,7 +370,7 @@ export default function InvoiceDetailPage() {
             </Card>
           )}
 
-          {reminders.data && reminders.data.length > 0 && (
+          {reminders.isFetchedAfterMount && reminders.isSuccess && reminders.data.length > 0 && (
             <Card>
               <CardHeader>
                 <CardTitle>{t('invoices.reminders.title')}</CardTitle>
@@ -373,17 +388,16 @@ export default function InvoiceDetailPage() {
             </Card>
           )}
 
-          {payments.data && payments.data.length > 0 && (
+          {(payments.isError || reversals.isError) && (
+            <p role="alert" className="text-destructive">{t('common.loadFailed')}</p>
+          )}
+          {payments.isFetchedAfterMount && payments.isSuccess && payments.data.length > 0 && (
             <Card>
               <CardHeader>
                 <CardTitle>{t('payments.title')}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-sm">
                 {payments.data.map((payment) => {
-                  const reversedForPayment = (reversals.data ?? [])
-                    .filter((r) => r.paymentId === payment.id)
-                    .reduce((sum, r) => sum + Number(r.amount), 0);
-                  const reversible = (Number(payment.amount) - reversedForPayment).toFixed(2);
                   return (
                     <div key={payment.id} className="flex items-center justify-between gap-2">
                       <span className="text-muted-foreground">
@@ -393,7 +407,7 @@ export default function InvoiceDetailPage() {
                         <span className="tabular-nums">
                           {formatCurrency(payment.amount, cur, i18n.language)}
                         </span>
-                        {Number(reversible) > 0 && (
+                        {refundable(payment) !== '0.00' && (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -407,7 +421,7 @@ export default function InvoiceDetailPage() {
                     </div>
                   );
                 })}
-                {(reversals.data ?? []).map((reversal) => (
+                {refunds.map((reversal) => (
                   <div key={reversal.id} className="flex items-center justify-between gap-2">
                     <span className="text-muted-foreground">
                       {t(`payments.reversal.reasons.${reversal.reason}`)} ·{' '}
@@ -418,17 +432,11 @@ export default function InvoiceDetailPage() {
                     </span>
                   </div>
                 ))}
-                {invoice.status !== 'PAID' && (
-                  <div className="flex items-center justify-between gap-2 border-t pt-2 font-medium">
-                    <span>{t('payments.balance')}</span>
-                    <span className="tabular-nums">{formatCurrency(balance, cur, i18n.language)}</span>
-                  </div>
-                )}
               </CardContent>
             </Card>
           )}
 
-          {activity.data && activity.data.length > 0 && (
+          {activity.isFetchedAfterMount && activity.isSuccess && activity.data.length > 0 && (
             <Card>
               <CardHeader>
                 <CardTitle>{t('invoices.activity.title')}</CardTitle>
@@ -454,24 +462,16 @@ export default function InvoiceDetailPage() {
         invoiceId={invoice.id}
         invoiceNumber={invoice.invoiceNumber}
         initialTemplate={invoice.template}
+        docType={invoice.docType}
       />
       <RefundPaymentDialog
         open={refundTarget != null}
         onClose={() => setRefundTarget(null)}
         payment={refundTarget}
-        reversible={
-          refundTarget
-            ? (
-                Number(refundTarget.amount) -
-                (reversals.data ?? [])
-                  .filter((r) => r.paymentId === refundTarget.id)
-                  .reduce((sum, r) => sum + Number(r.amount), 0)
-              ).toFixed(2)
-            : '0.00'
-        }
+        reversible={refundTarget ? refundable(refundTarget) : '0.00'}
       />
       <RecordPaymentDialog
-        open={paymentOpen}
+        open={paymentOpen && canCollect}
         onClose={() => setPaymentOpen(false)}
         invoiceId={invoice.id}
         invoiceNumber={invoice.invoiceNumber}
@@ -484,7 +484,7 @@ export default function InvoiceDetailPage() {
         invoiceNumber={invoice.invoiceNumber}
       />
       <SendInvoiceDialog
-        open={sendOpen}
+        open={sendOpen && !isCreditNote}
         onClose={() => setSendOpen(false)}
         invoiceId={invoice.id}
         invoiceNumber={invoice.invoiceNumber}

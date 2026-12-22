@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import type { Customer } from '@/types/api';
 
 interface Props {
+  inputId?: string;
   selectedId: string;
   /** Display label for the current selection (the id alone can't be rendered). */
   selectedName?: string;
@@ -23,6 +24,7 @@ interface Props {
  * keyboard navigation, and paged "load more" — replaces the capped <select>.
  */
 export function CustomerCombobox({
+  inputId,
   selectedId,
   selectedName,
   onSelect,
@@ -40,9 +42,10 @@ export function CustomerCombobox({
 
   const query = useDebouncedValue(text ?? '', 300);
   const search = useCustomerSearchInfinite(query, open);
+  const waiting = query !== (text ?? '') || search.isPlaceholderData;
   const options = useMemo(
-    () => search.data?.pages.flatMap((p) => p.content) ?? [],
-    [search.data],
+    () => waiting ? [] : search.data?.pages.flatMap((p) => p.content) ?? [],
+    [search.data, waiting],
   );
 
   function pick(customer: Customer | null) {
@@ -68,10 +71,11 @@ export function CustomerCombobox({
     <div className="relative">
       <div className="relative">
         <Input
+          id={inputId}
           ref={inputRef}
           role="combobox"
           aria-expanded={open}
-          aria-controls={listboxId}
+          aria-controls={open ? listboxId : undefined}
           aria-autocomplete="list"
           aria-activedescendant={
             open && options[highlight] ? `${listboxId}-opt-${highlight}` : undefined
@@ -126,7 +130,7 @@ export function CustomerCombobox({
 
       {open && (
         <div className="absolute z-10 mt-1 max-h-72 w-full overflow-auto rounded-md border bg-background shadow-md">
-          {options.length === 0 && !search.isPending && (
+          {options.length === 0 && !waiting && !search.isPending && (
             <div className="px-3 py-2 text-sm text-muted-foreground">{t('common.noResults')}</div>
           )}
           <ul id={listboxId} role="listbox" aria-label={t('customers.title')}>
@@ -151,7 +155,7 @@ export function CustomerCombobox({
               </li>
             ))}
           </ul>
-          {search.hasNextPage && (
+          {!waiting && search.hasNextPage && (
             <div className="border-t p-1">
               <Button
                 type="button"

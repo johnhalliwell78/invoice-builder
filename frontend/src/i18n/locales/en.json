@@ -4,6 +4,7 @@
     "tagline": "Modern invoicing for small and medium businesses"
   },
   "nav": {
+    "menu": "Menu",
     "dashboard": "Dashboard",
     "invoices": "Invoices",
     "customers": "Customers",
@@ -43,6 +44,7 @@
       "passwordHint": "At least 8 characters, including 1 uppercase letter and 1 number."
     },
     "errors": {
+      "logoutFailed": "Server sign-out could not be confirmed. Reloading may restore your session.",
       "INVALID_CREDENTIALS": "Invalid email or password.",
       "EMAIL_ALREADY_EXISTS": "That email is already registered.",
       "VALIDATION_FAILED": "Please correct the highlighted fields.",
@@ -213,6 +215,8 @@
       "paid": "Paid on"
     },
     "previewTitle": "Preview {{number}}",
+    "previewFrame": "Invoice preview",
+    "previewHint": "Enter a description and valid amounts to preview totals.",
     "previewFailed": "Could not load the preview.",
     "download": "Download PDF",
     "sendTitle": "Send {{number}}",
@@ -455,6 +459,7 @@
   "payments": {
     "title": "Payments",
     "balance": "Outstanding balance",
+    "overpayment": "Overpayment",
     "balanceShort": "Balance {{amount}}",
     "recorded": "Payment recorded.",
     "actions": {
@@ -521,6 +526,10 @@
     "title": "Credit notes",
     "subtitle": "Documents reducing what a customer owes.",
     "empty": "No credit notes yet — raise one from an invoice.",
+    "editTitle": "Edit credit note",
+    "updated": "Credit note updated.",
+    "deleted": "Credit note deleted.",
+    "deleteConfirm": "Delete credit note {{number}}?",
     "credited": "Credited",
     "created": "Credit note drafted.",
     "issued": "Credit note issued — the invoice balance is reduced.",

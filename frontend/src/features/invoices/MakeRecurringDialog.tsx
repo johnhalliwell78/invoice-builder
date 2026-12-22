@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isAxiosError } from 'axios';
+import { toastApiError } from '@/lib/toastApiError';
 import { toast } from 'sonner';
 
 import { useMakeRecurring } from '@/hooks/useRecurring';
@@ -8,7 +8,6 @@ import type { Frequency } from '@/api/recurring';
 import { Modal } from '@/components/Modal';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import type { ProblemDetail } from '@/types/api';
 
 const FREQUENCIES: Frequency[] = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'];
 
@@ -31,8 +30,7 @@ export function MakeRecurringDialog({ open, onClose, invoiceId, invoiceNumber }:
       toast.success(t('recurring.created'));
       onClose();
     } catch (err) {
-      const detail = isAxiosError<ProblemDetail>(err) ? err.response?.data?.detail : undefined;
-      toast.error(detail ?? t('auth.errors.default'));
+      toastApiError(err, t('auth.errors.default'));
     }
   }
 

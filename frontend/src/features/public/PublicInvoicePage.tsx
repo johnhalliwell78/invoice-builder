@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -10,41 +10,73 @@ import { getPublicInvoice, startPublicCheckout, type PublicInvoiceView } from '@
 import type { ProblemDetail } from '@/types/api';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { SettlementRows } from '@/features/invoices/SettlementRows';
 import { StatusBadge } from '@/features/invoices/StatusBadge';
 import { formatCurrency, formatDate } from '@/lib/format';
 
 /** sessionStorage marker: "a Stripe payment for this invoice is in flight". */
-function pendingKey(token: string) {
-  return `ib_pay_pending_${token}`;
+function pendingPayment(token: string, pending?: boolean) {
+  // Older markers held JSON. Only their presence matters. Some browsers
+  // block storage, in which case the success URL must survive a reload.
+  try {
+    const key = `ib_pay_pending_${token}`;
+    if (pending === undefined) return window.sessionStorage.getItem(key) !== null;
+    if (pending) window.sessionStorage.setItem(key, '1');
+    else window.sessionStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hasBalance(invoice: PublicInvoiceView) {
+  return invoice.docType === 'INVOICE' &&
+    ['SENT', 'VIEWED', 'OVERDUE'].includes(invoice.status) && Number(invoice.amountDue) > 0;
 }
 
 export default function PublicInvoicePage() {
-  const { t, i18n } = useTranslation();
   const { token } = useParams<{ token: string }>();
+  return <RecipientView key={token} token={token} />;
+}
+
+function RecipientView({ token }: { token?: string }) {
+  const { t, i18n } = useTranslation();
   const [invoice, setInvoice] = useState<PublicInvoiceView | null>(null);
   const [error, setError] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
+  const paymentResult = searchParams.get('payment');
+  const [confirming, setConfirming] = useState(() =>
+    paymentResult === 'success' || (!!token && paymentResult !== 'cancelled' && pendingPayment(token)),
+  );
+  const settled = invoice !== null && !hasBalance(invoice);
 
+  const request = useRef(0);
+  const mounted = useRef(false);
   const load = useCallback(
-    () =>
-      token
-        ? getPublicInvoice(token)
-            .then((fresh) => {
-              setInvoice(fresh);
-              return fresh;
-            })
-            .catch(() => {
-              setError(true);
-              return null;
-            })
-        : Promise.resolve(null),
+    async () => {
+      if (!token) return null;
+      const current = ++request.current;
+      try {
+        const fresh = await getPublicInvoice(token);
+        if (!mounted.current || current !== request.current) return null;
+        setError(false);
+        setInvoice(fresh);
+        return fresh;
+      } catch {
+        if (mounted.current && current === request.current) setError(true);
+        return null;
+      }
+    },
     [token],
   );
 
   useEffect(() => {
+    mounted.current = true;
     void load();
+    return () => {
+      mounted.current = false;
+    };
   }, [load]);
 
   // Returning from Stripe. The redirect only tells us the shopper came back —
@@ -52,42 +84,40 @@ export default function PublicInvoicePage() {
   // second or two later. Until the ledger confirms, the invoice still looks
   // unpaid, so we must NOT re-offer the pay button: that is how a shopper
   // ends up charged twice.
-  const paymentResult = searchParams.get('payment');
   useEffect(() => {
-    if (!paymentResult) return;
+    if (!token || !paymentResult) return;
     if (paymentResult === 'success') {
       toast.success(t('payments.public.thanks'));
+      setConfirming(true);
+      if (!pendingPayment(token, true)) return;
     } else if (paymentResult === 'cancelled') {
       toast.info(t('payments.public.cancelled'));
-      if (token) window.sessionStorage.removeItem(pendingKey(token));
+      setConfirming(false);
+      pendingPayment(token, false);
     }
-    searchParams.delete('payment');
-    setSearchParams(searchParams, { replace: true });
+    const next = new URLSearchParams(searchParams);
+    next.delete('payment');
+    setSearchParams(next, { replace: true });
     // Runs once per return from Stripe.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paymentResult]);
 
-  // Poll until the ledger shows MORE paid than before we left. Driven by
-  // sessionStorage, so a reload mid-confirmation resumes instead of
-  // re-offering the Pay button and inviting a second charge.
+  // Checkout covers the outstanding balance. Another partial receipt can
+  // arrive before the checkout webhook and must not re-enable Pay.
   useEffect(() => {
-    if (!token) return;
-    const raw = window.sessionStorage.getItem(pendingKey(token));
-    if (!raw) return;
-    const before = Number((JSON.parse(raw) as { amountPaidBefore: string }).amountPaidBefore);
+    if (!token || !confirming) return;
+    if (settled) {
+      pendingPayment(token, false);
+      setConfirming(false);
+      return;
+    }
 
     let cancelled = false;
     let timer = 0;
-    setConfirming(true);
 
     const tick = async (attempt: number) => {
       const fresh = await load();
-      if (cancelled) return;
-      if (fresh != null && Number(fresh.amountPaid) > before) {
-        window.sessionStorage.removeItem(pendingKey(token));
-        setConfirming(false);
-        return;
-      }
+      if (cancelled || (fresh && !hasBalance(fresh))) return;
       if (attempt >= 8) {
         // Webhook still not visible. Leave Pay suppressed and the marker in
         // place: a stuck webhook must never become a second charge.
@@ -101,22 +131,19 @@ export default function PublicInvoicePage() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [token, load, paymentResult]);
+  }, [token, load, confirming, settled]);
 
   async function pay() {
-    if (!token || !invoice) return;
+    if (!token || !invoice || redirecting || confirming) return;
     setRedirecting(true);
     try {
       const url = await startPublicCheckout(token);
-      // Remember what the ledger said BEFORE leaving, so on return we can tell
-      // "this payment landed" from "some earlier partial payment exists".
-      // sessionStorage (not component state) so a reload cannot re-arm Pay.
-      window.sessionStorage.setItem(
-        pendingKey(token),
-        JSON.stringify({ amountPaidBefore: invoice.amountPaid }),
-      );
+      if (!mounted.current) return;
+      pendingPayment(token, true);
       window.location.href = url;
     } catch (err) {
+      if (!mounted.current) return;
+      pendingPayment(token, false);
       setRedirecting(false);
       const detail = isAxiosError<ProblemDetail>(err) ? err.response?.data?.detail : undefined;
       toast.error(detail ?? t('payments.public.failed'));
@@ -141,6 +168,7 @@ export default function PublicInvoicePage() {
   }
 
   const cur = invoice.currency;
+  const canPay = invoice.paymentEnabled && hasBalance(invoice);
   return (
     <PublicShell>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
@@ -154,17 +182,13 @@ export default function PublicInvoicePage() {
         {confirming && (
           <span className="text-sm text-muted-foreground">{t('payments.public.confirming')}</span>
         )}
-        {invoice.paymentEnabled && !confirming && (
+        {canPay && !confirming && (
           <Button size="lg" disabled={redirecting} onClick={() => void pay()}>
             <CreditCard className="mr-2 h-4 w-4" />
             {redirecting
               ? t('payments.public.redirecting')
               : t('payments.public.pay', {
-                  amount: formatCurrency(
-                    (Number(invoice.total) - Number(invoice.amountPaid)).toFixed(2),
-                    invoice.currency,
-                    i18n.language,
-                  ),
+                  amount: formatCurrency(invoice.amountDue, cur, i18n.language),
                 })}
           </Button>
         )}
@@ -172,13 +196,13 @@ export default function PublicInvoicePage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+        <Card className="min-w-0 lg:col-span-2">
           <CardHeader>
             <CardTitle>{t('invoices.section.lineItems')}</CardTitle>
           </CardHeader>
-          <CardContent>
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs uppercase text-muted-foreground">
+          <CardContent className="overflow-x-auto">
+            <table className="w-full text-sm max-sm:block">
+              <thead className="text-left text-xs uppercase text-muted-foreground max-sm:sr-only">
                 <tr>
                   <th className="pb-2 font-medium">{t('invoices.fields.description')}</th>
                   <th className="pb-2 text-right font-medium">{t('invoices.fields.qty')}</th>
@@ -187,16 +211,23 @@ export default function PublicInvoicePage() {
                   <th className="pb-2 text-right font-medium">{t('invoices.totals.amount')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y">
+              <tbody className="divide-y max-sm:block">
                 {invoice.lineItems.map((li) => (
-                  <tr key={li.id}>
-                    <td className="py-2">{li.description}</td>
-                    <td className="py-2 text-right tabular-nums">{li.quantity}</td>
+                  <tr key={li.id} className="max-sm:grid max-sm:grid-cols-3 max-sm:gap-x-3 max-sm:py-2">
+                    <td className="col-span-2 py-2 [overflow-wrap:anywhere] max-sm:font-medium">{li.description}</td>
+                    <td className="py-2 tabular-nums sm:text-right">
+                      <span className="block text-xs text-muted-foreground sm:hidden" aria-hidden="true">{t('invoices.fields.qty')}</span>
+                      {li.quantity}
+                    </td>
                     <td className="py-2 text-right tabular-nums">
+                      <span className="block text-xs text-muted-foreground sm:hidden" aria-hidden="true">{t('invoices.fields.unitPrice')}</span>
                       {formatCurrency(li.unitPrice, cur, i18n.language)}
                     </td>
-                    <td className="py-2 text-right tabular-nums">{li.taxRate}%</td>
                     <td className="py-2 text-right tabular-nums">
+                      <span className="block text-xs text-muted-foreground sm:hidden" aria-hidden="true">{t('invoices.fields.taxPct')}</span>
+                      {li.taxRate}%
+                    </td>
+                    <td className="col-start-3 row-start-1 py-2 text-right tabular-nums max-sm:font-medium">
                       {formatCurrency(li.amount, cur, i18n.language)}
                     </td>
                   </tr>
@@ -219,6 +250,7 @@ export default function PublicInvoicePage() {
                 value={formatCurrency(invoice.total, cur, i18n.language)}
                 bold
               />
+              <SettlementRows invoice={invoice} />
             </div>
           </CardContent>
         </Card>
@@ -232,7 +264,7 @@ export default function PublicInvoicePage() {
               <Row label={t('invoices.fields.issueDate')} value={formatDate(invoice.issueDate, i18n.language)} />
               <Row label={t('invoices.fields.dueDate')} value={formatDate(invoice.dueDate, i18n.language)} />
               {invoice.issuer.taxId && (
-                <Row label={t('pdf.invoice.taxId')} value={invoice.issuer.taxId} />
+                <Row label={t('settings.fields.taxId')} value={invoice.issuer.taxId} />
               )}
             </CardContent>
           </Card>

@@ -9,11 +9,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/PageHeader';
+import { SettlementRows } from './SettlementRows';
 import { StatusBadge } from './StatusBadge';
 import { formatCurrency, formatDate } from '@/lib/format';
 import type { DocType, InvoiceStatus } from '@/types/api';
 
 const INVOICE_STATUSES: InvoiceStatus[] = ['DRAFT', 'SENT', 'VIEWED', 'PAID', 'OVERDUE', 'CANCELLED'];
+const CREDIT_STATUSES: InvoiceStatus[] = ['DRAFT', 'SENT'];
 const ESTIMATE_STATUSES: InvoiceStatus[] = ['DRAFT', 'SENT', 'VIEWED', 'APPROVED', 'DECLINED', 'CANCELLED'];
 
 export default function InvoiceListPage({ docType = 'INVOICE' }: { docType?: DocType }) {
@@ -22,7 +24,7 @@ export default function InvoiceListPage({ docType = 'INVOICE' }: { docType?: Doc
   const isEstimate = docType === 'ESTIMATE';
   const isCreditNote = docType === 'CREDIT_NOTE';
   const base = isEstimate ? '/estimates' : isCreditNote ? '/credit-notes' : '/invoices';
-  const statusOptions = isEstimate ? ESTIMATE_STATUSES : INVOICE_STATUSES;
+  const statusOptions = isEstimate ? ESTIMATE_STATUSES : isCreditNote ? CREDIT_STATUSES : INVOICE_STATUSES;
 
   const [status, setStatus] = useState<InvoiceStatus | ''>('');
   const [customerFilter, setCustomerFilter] = useState<{ id: string; name: string } | null>(null);
@@ -65,8 +67,9 @@ export default function InvoiceListPage({ docType = 'INVOICE' }: { docType?: Doc
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1.5">
-          <Label>{t('invoices.filters.status')}</Label>
+          <Label htmlFor="filter-status">{t('invoices.filters.status')}</Label>
           <select
+            id="filter-status"
             className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             value={status}
             onChange={(e) => {
@@ -83,8 +86,9 @@ export default function InvoiceListPage({ docType = 'INVOICE' }: { docType?: Doc
           </select>
         </div>
         <div className="space-y-1.5">
-          <Label>{t('invoices.filters.customer')}</Label>
+          <Label htmlFor="filter-customer">{t('invoices.filters.customer')}</Label>
           <CustomerCombobox
+            inputId="filter-customer"
             selectedId={customerFilter?.id ?? ''}
             selectedName={customerFilter?.name}
             clearable
@@ -96,12 +100,12 @@ export default function InvoiceListPage({ docType = 'INVOICE' }: { docType?: Doc
           />
         </div>
         <div className="space-y-1.5">
-          <Label>{t('invoices.filters.from')}</Label>
-          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <Label htmlFor="filter-from">{t('invoices.filters.from')}</Label>
+          <Input id="filter-from" type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(0); }} />
         </div>
         <div className="space-y-1.5">
-          <Label>{t('invoices.filters.to')}</Label>
-          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          <Label htmlFor="filter-to">{t('invoices.filters.to')}</Label>
+          <Input id="filter-to" type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(0); }} />
         </div>
       </div>
 
@@ -110,7 +114,7 @@ export default function InvoiceListPage({ docType = 'INVOICE' }: { docType?: Doc
           {t('common.loadFailed')}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-lg border bg-card">
+        <div className="overflow-x-auto rounded-lg border bg-card">
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-left text-xs uppercase tracking-wider text-muted-foreground">
               <tr>
@@ -160,17 +164,7 @@ export default function InvoiceListPage({ docType = 'INVOICE' }: { docType?: Doc
                       </td>
                       <td className="px-4 py-3 text-right font-medium tabular-nums">
                         {formatCurrency(inv.total, inv.currency, i18n.language)}
-                        {Number(inv.amountPaid) > 0 && inv.status !== 'PAID' && (
-                          <div className="text-xs font-normal text-muted-foreground">
-                            {t('payments.balanceShort', {
-                              amount: formatCurrency(
-                                (Number(inv.total) - Number(inv.amountPaid)).toFixed(2),
-                                inv.currency,
-                                i18n.language,
-                              ),
-                            })}
-                          </div>
-                        )}
+                        <SettlementRows invoice={inv} compact />
                       </td>
                     </tr>
                   );

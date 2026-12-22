@@ -4,6 +4,7 @@
     "tagline": "Facturation moderne pour les PME"
   },
   "nav": {
+    "menu": "Menu",
     "dashboard": "Tableau de bord",
     "invoices": "Factures",
     "customers": "Clients",
@@ -43,6 +44,7 @@
       "passwordHint": "Au moins 8 caractères, dont 1 majuscule et 1 chiffre."
     },
     "errors": {
+      "logoutFailed": "Le serveur n’a pas confirmé la déconnexion. Recharger la page peut rétablir votre session.",
       "INVALID_CREDENTIALS": "E-mail ou mot de passe invalide.",
       "EMAIL_ALREADY_EXISTS": "Cet e-mail est déjà utilisé.",
       "VALIDATION_FAILED": "Veuillez corriger les champs en surbrillance.",
@@ -213,6 +215,8 @@
       "paid": "Payée le"
     },
     "previewTitle": "Aperçu {{number}}",
+    "previewFrame": "Aperçu de la facture",
+    "previewHint": "Saisissez une description et des montants valides pour afficher les totaux.",
     "previewFailed": "Impossible de charger l'aperçu.",
     "download": "Télécharger le PDF",
     "sendTitle": "Envoyer {{number}}",
@@ -455,6 +459,7 @@
   "payments": {
     "title": "Paiements",
     "balance": "Solde restant",
+    "overpayment": "Trop-perçu",
     "balanceShort": "Solde {{amount}}",
     "recorded": "Paiement enregistré.",
     "actions": {
@@ -521,6 +526,10 @@
     "title": "Avoirs",
     "subtitle": "Documents réduisant ce qu’un client doit.",
     "empty": "Aucun avoir — créez-en un depuis une facture.",
+    "editTitle": "Modifier l’avoir",
+    "updated": "Avoir mis à jour.",
+    "deleted": "Avoir supprimé.",
+    "deleteConfirm": "Supprimer l’avoir {{number}} ?",
     "credited": "Avoir",
     "created": "Avoir créé en brouillon.",
     "issued": "Avoir émis — le solde de la facture est réduit.",

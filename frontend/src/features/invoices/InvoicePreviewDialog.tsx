@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download } from 'lucide-react';
 
+import type { DocType } from '@/types/api';
 import { fetchInvoicePdf } from '@/api/invoices';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/Modal';
@@ -16,12 +17,14 @@ export function InvoicePreviewDialog({
   invoiceId,
   invoiceNumber,
   initialTemplate = 'classic',
+  docType = 'INVOICE',
 }: {
   open: boolean;
   onClose: () => void;
   invoiceId: string;
   invoiceNumber: string;
   initialTemplate?: string;
+  docType?: DocType;
 }) {
   const { t } = useTranslation();
   const [template, setTemplate] = useState<Template>(
@@ -36,17 +39,20 @@ export function InvoicePreviewDialog({
 
   useEffect(() => {
     if (!open) return;
+    let active = true;
     let revoke: string | null = null;
     setError(null);
     setBlobUrl(null);
     fetchInvoicePdf(invoiceId, 'preview', template)
       .then((blob) => {
+        if (!active) return;
         const url = URL.createObjectURL(blob);
         revoke = url;
         setBlobUrl(url);
       })
-      .catch(() => setError(t('invoices.previewFailed')));
+      .catch(() => { if (active) setError(t('invoices.previewFailed')); });
     return () => {
+      active = false;
       if (revoke) URL.revokeObjectURL(revoke);
     };
   }, [open, invoiceId, template, t]);
@@ -56,7 +62,8 @@ export function InvoicePreviewDialog({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `invoice-${invoiceNumber}.pdf`;
+    const prefix = docType === 'ESTIMATE' ? 'estimate' : docType === 'CREDIT_NOTE' ? 'credit-note' : 'invoice';
+    a.download = `${prefix}-${invoiceNumber}.pdf`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -104,7 +111,7 @@ export function InvoicePreviewDialog({
         {error ? (
           <div className="flex h-full items-center justify-center text-destructive">{error}</div>
         ) : blobUrl ? (
-          <iframe src={blobUrl} title="Invoice preview" className="h-full w-full" />
+          <iframe src={blobUrl} title={t('invoices.previewFrame')} className="h-full w-full" />
         ) : (
           <div className="flex h-full items-center justify-center text-muted-foreground">
             {t('common.loading')}

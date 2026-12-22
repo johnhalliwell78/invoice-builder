@@ -4,6 +4,7 @@
     "tagline": "Moderne Rechnungserstellung für KMU"
   },
   "nav": {
+    "menu": "Menü",
     "dashboard": "Übersicht",
     "invoices": "Rechnungen",
     "customers": "Kunden",
@@ -43,6 +44,7 @@
       "passwordHint": "Mindestens 8 Zeichen, davon 1 Großbuchstabe und 1 Ziffer."
     },
     "errors": {
+      "logoutFailed": "Die Abmeldung auf dem Server wurde nicht bestätigt. Beim Neuladen kann Ihre Sitzung wiederhergestellt werden.",
       "INVALID_CREDENTIALS": "E-Mail oder Passwort ungültig.",
       "EMAIL_ALREADY_EXISTS": "Diese E-Mail ist bereits registriert.",
       "VALIDATION_FAILED": "Bitte korrigieren Sie die markierten Felder.",
@@ -213,6 +215,8 @@
       "paid": "Bezahlt am"
     },
     "previewTitle": "Vorschau {{number}}",
+    "previewFrame": "Rechnungsvorschau",
+    "previewHint": "Geben Sie eine Beschreibung und gültige Beträge für die Vorschau ein.",
     "previewFailed": "Vorschau konnte nicht geladen werden.",
     "download": "PDF herunterladen",
     "sendTitle": "{{number}} senden",
@@ -455,6 +459,7 @@
   "payments": {
     "title": "Zahlungen",
     "balance": "Offener Betrag",
+    "overpayment": "Überzahlung",
     "balanceShort": "Offen {{amount}}",
     "recorded": "Zahlung erfasst.",
     "actions": {
@@ -521,6 +526,10 @@
     "title": "Gutschriften",
     "subtitle": "Belege, die die Forderung an einen Kunden reduzieren.",
     "empty": "Noch keine Gutschriften — erstellen Sie eine aus einer Rechnung.",
+    "editTitle": "Gutschrift bearbeiten",
+    "updated": "Gutschrift aktualisiert.",
+    "deleted": "Gutschrift gelöscht.",
+    "deleteConfirm": "Gutschrift {{number}} löschen?",
     "credited": "Gutgeschrieben",
     "created": "Gutschrift als Entwurf erstellt.",
     "issued": "Gutschrift ausgestellt — der Rechnungsbetrag wurde reduziert.",

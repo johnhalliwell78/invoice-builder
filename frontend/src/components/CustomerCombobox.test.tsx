@@ -56,6 +56,19 @@ beforeEach(() => {
 });
 
 describe('CustomerCombobox', () => {
+  it('does not offer or select stale results during a new search', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    renderBox(onSelect);
+    const input = screen.getByRole('combobox');
+    await user.click(input);
+    await screen.findByRole('option', { name: /Acme GmbH/ });
+    await user.keyboard('glob{Enter}');
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
+  });
+
   it('opens on focus and lists customers from the server', async () => {
     vi.mocked(listCustomers).mockResolvedValue(pageOf([acme, globex], 0, false));
     const user = userEvent.setup();

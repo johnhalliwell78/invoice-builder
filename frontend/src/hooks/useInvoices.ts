@@ -1,4 +1,5 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSessionMutation } from '@/hooks/useSessionMutation';
 import {
   approveInvoice,
   cancelInvoice,
@@ -30,6 +31,16 @@ import {
 
 const KEY = ['invoices'] as const;
 
+// One mutation can affect both a credit note and its source invoice, plus
+// related receipts, reversals, audit entries, dashboard and tax summaries.
+function invalidateDocuments(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all(
+    [KEY, ['audit', 'Invoice'], ['dashboard'], ['reports']].map((queryKey) =>
+      qc.invalidateQueries({ queryKey }),
+    ),
+  );
+}
+
 export function useInvoiceList(params: InvoiceListParams) {
   return useQuery({
     queryKey: [...KEY, 'list', params],
@@ -38,52 +49,53 @@ export function useInvoiceList(params: InvoiceListParams) {
   });
 }
 
-export function useInvoice(id: string | undefined) {
+export function useInvoice(id: string | undefined, options?: { refetchOnMount: 'always' }) {
   return useQuery({
     queryKey: [...KEY, 'detail', id],
-    queryFn: () => getInvoice(id as string),
+    queryFn: ({ signal }) => getInvoice(id as string, signal),
     enabled: !!id,
+    ...options,
   });
 }
 
 export function useCreateInvoice() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (payload: InvoicePayload) => createInvoice(payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }
 
 export function useUpdateInvoice(id: string) {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (payload: InvoicePayload) => updateInvoice(id, payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }
 
 export function useDuplicateInvoice() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (id: string) => duplicateInvoice(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }
 
 export function useDeleteInvoice() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (id: string) => deleteInvoice(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }
 
 export function useSendInvoice() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (args: { id: string; payload?: SendInvoicePayload }) =>
       sendInvoice(args.id, args.payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }
 
@@ -95,108 +107,121 @@ export function useEmailPreview(id: string, enabled: boolean) {
   });
 }
 
+export function reminderKey(id: string | undefined) {
+  return [...KEY, 'reminders', id] as const;
+}
+
 export function useReminders(id: string | undefined) {
   return useQuery({
-    queryKey: [...KEY, 'reminders', id],
-    queryFn: () => listReminders(id as string),
+    queryKey: reminderKey(id),
+    queryFn: ({ signal }) => listReminders(id as string, signal),
     enabled: !!id,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
   });
 }
 
 export function useResendInvoice() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (args: { id: string; payload?: SendInvoicePayload }) =>
       resendInvoice(args.id, args.payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }
 
 export function useApproveEstimate() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (id: string) => approveInvoice(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }
 
 export function useDeclineEstimate() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (id: string) => declineInvoice(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }
 
 export function useConvertEstimate() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (id: string) => convertEstimate(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }
 
+// These reads become enabled once fresh invoice detail arrives. Refetch-on-mount
+// alone cannot replace data cached before a payment in another tab.
 export function usePayments(id: string | undefined) {
   return useQuery({
     queryKey: [...KEY, 'payments', id],
-    queryFn: () => listPayments(id as string),
+    queryFn: ({ signal }) => listPayments(id as string, signal),
     enabled: !!id,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 }
 
 export function useRecordPayment(id: string) {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (payload: PaymentPayload) => recordPayment(id, payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }
 
 export function useReversals(id: string | undefined) {
   return useQuery({
     queryKey: [...KEY, 'reversals', id],
-    queryFn: () => listReversals(id as string),
+    queryFn: ({ signal }) => listReversals(id as string, signal),
     enabled: !!id,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 }
 
 export function useReversePayment() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (args: { paymentId: string; payload: ReversalPayload }) =>
       reversePayment(args.paymentId, args.payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }
 
 export function useCreateCreditNote() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (id: string) => createCreditNote(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }
 
 export function useIssueCreditNote() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (id: string) => issueCreditNote(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }
 
 export function useMarkPaid() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (id: string) => markPaid(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }
 
 export function useCancelInvoice() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (id: string) => cancelInvoice(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }

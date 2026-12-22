@@ -1,3 +1,5 @@
+import type { components } from './invoices.generated';
+
 export type Role = 'OWNER' | 'ADMIN' | 'MEMBER';
 export type AuthProvider = 'LOCAL' | 'GOOGLE' | 'GITHUB';
 
@@ -66,15 +68,15 @@ export interface PageResponse<T> {
   last: boolean;
 }
 
-export type InvoiceStatus =
-  | 'DRAFT'
-  | 'SENT'
-  | 'VIEWED'
-  | 'PAID'
-  | 'OVERDUE'
-  | 'CANCELLED'
-  | 'APPROVED'
-  | 'DECLINED';
+type Schemas = components['schemas'];
+export type InvoiceStatus = NonNullable<Schemas['InvoiceResponse']['status']>;
+export type DocType = NonNullable<Schemas['InvoiceResponse']['docType']>;
+export type PreviewTotals = Schemas['PreviewTotals'];
+
+type BalanceKey = 'amountDue' | 'creditedAmount' | 'overpayment';
+type BalanceOf<T extends Record<BalanceKey, string>> = Pick<T, BalanceKey>;
+export type Settlement = BalanceOf<Schemas['InvoiceResponse']>;
+export type PublicSettlement = BalanceOf<Schemas['PublicInvoiceResponse']>;
 
 export interface LineItem {
   id?: string;
@@ -87,15 +89,12 @@ export interface LineItem {
   sortOrder?: number;
 }
 
-export type DocType = 'INVOICE' | 'ESTIMATE' | 'CREDIT_NOTE';
-
-export interface InvoiceListItem {
+export interface InvoiceListItem extends BalanceOf<Schemas['InvoiceListItem']> {
   id: string;
   customerId: string;
   customerName: string | null;
   invoiceNumber: string;
   docType: DocType;
-  creditedAmount: string;
   status: InvoiceStatus;
   currency: string;
   total: string;
@@ -104,14 +103,13 @@ export interface InvoiceListItem {
   dueDate: string;
 }
 
-export interface Invoice {
+export interface Invoice extends Settlement {
   id: string;
   customerId: string;
   invoiceNumber: string;
   docType: DocType;
   convertedInvoiceId: string | null;
   creditedInvoiceId: string | null;
-  creditedAmount: string;
   status: InvoiceStatus;
   currency: string;
   subtotal: string;

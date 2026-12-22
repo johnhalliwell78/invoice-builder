@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useFieldArray, useForm, useWatch, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
-import { isAxiosError } from 'axios';
+import { toastApiError } from '@/lib/toastApiError';
 import { toast } from 'sonner';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 
 import { useCreateInvoice, useInvoice, useUpdateInvoice } from '@/hooks/useInvoices';
 import { useCustomer } from '@/hooks/useCustomers';
 import { CustomerCombobox } from '@/components/CustomerCombobox';
-import type { InvoicePayload } from '@/api/invoices';
+import { useTenant } from '@/hooks/useTenant';
+import { previewTotals, type InvoicePayload } from '@/api/invoices';
 import type { Product } from '@/api/products';
 import { ProductAutocompleteInput } from './ProductAutocompleteInput';
 import { Button } from '@/components/ui/button';
@@ -21,38 +22,51 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/PageHeader';
 import { addDaysIso, formatCurrency, todayIso } from '@/lib/format';
-import type { DocType, ProblemDetail } from '@/types/api';
+import type { DocType } from '@/types/api';
 
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD', 'SEK', 'NZD', 'SGD', 'CNY', 'INR'];
 
-const numberString = (max?: number) =>
-  z
-    .string()
-    .refine((s) => s !== '' && !Number.isNaN(Number(s)), 'Must be a number')
-    .refine((s) => max == null || Number(s) <= max, `Must be ≤ ${max}`);
+// Match InvoiceRequest and LineItemRequest. Preserve decimal text all the
+// way to the server, including signed unit prices for adjustments.
+const unitPrice = z.string().regex(/^-?(?:\d{1,13}(?:\.\d{0,2})?|\.\d{1,2})$/);
+const quantity = z.string().regex(/^(?:\d{1,7}(?:\.\d{0,3})?|\.\d{1,3})$/)
+  .refine(s => Number(s) > 0);
+const percentage = z.string().regex(/^(?:\d{1,3}(?:\.\d{0,2})?|\.\d{1,2})$/)
+  .refine(s => Number(s) <= 100).or(z.literal('')).optional();
 
 const schema = z.object({
+  // Keep preview and submit on the same schema.
   customerId: z.string().uuid(),
   currency: z.string().length(3),
   template: z.enum(['classic', 'modern']),
   issueDate: z.string().min(1),
   dueDate: z.string().min(1),
-  discountAmount: z.string().optional(),
+  discountAmount: unitPrice.refine(s => Number(s) >= 0).or(z.literal('')).optional(),
   notes: z.string().max(4000).optional(),
   terms: z.string().max(4000).optional(),
   lineItems: z
     .array(
       z.object({
-        description: z.string().min(1).max(500),
-        quantity: numberString(),
-        unitPrice: numberString(),
-        taxRate: numberString(100).optional(),
-        discountPercent: numberString(100).optional(),
+        description: z.string().trim().min(1).max(500),
+        quantity,
+        unitPrice,
+        taxRate: percentage,
+        discountPercent: percentage,
       }),
     )
     .min(1, 'Add at least one line item'),
 });
 type FormValues = z.infer<typeof schema>;
+const previewSchema = schema.pick({ lineItems: true, discountAmount: true });
+
+function amounts(values: Pick<FormValues, 'lineItems' | 'discountAmount'>) {
+  return {
+    discountAmount: values.discountAmount || '0',
+    lineItems: values.lineItems.map((li) => ({
+      ...li, taxRate: li.taxRate || '0', discountPercent: li.discountPercent || '0',
+    })),
+  };
+}
 
 const blankLine = () => ({
   description: '',
@@ -63,15 +77,22 @@ const blankLine = () => ({
 });
 
 export default function InvoiceFormPage({ docType = 'INVOICE' }: { docType?: DocType }) {
+  const { id } = useParams<{ id: string }>();
+  return <InvoiceForm key={id ?? docType} id={id} docType={docType} />;
+}
+
+function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const isEstimate = docType === 'ESTIMATE';
-  const base = isEstimate ? '/estimates' : '/invoices';
-  const { id } = useParams<{ id: string }>();
+  const { data: tenant, isPending: loadingTenant } = useTenant();
   const isEdit = !!id && id !== 'new';
   const invoiceId = isEdit ? id : undefined;
 
   const { data: existing, isPending: loadingInvoice } = useInvoice(invoiceId);
+  const type = existing?.docType ?? docType;
+  const isEstimate = type === 'ESTIMATE';
+  const isCredit = type === 'CREDIT_NOTE';
+  const base = isEstimate ? '/estimates' : isCredit ? '/credit-notes' : '/invoices';
   // Seed the combobox label when editing an existing invoice.
   const existingCustomer = useCustomer(existing?.customerId);
   const [pickedCustomer, setPickedCustomer] = useState<{ id: string; name: string } | null>(null);
@@ -79,19 +100,22 @@ export default function InvoiceFormPage({ docType = 'INVOICE' }: { docType?: Doc
   const update = useUpdateInvoice(invoiceId ?? '');
 
   const today = todayIso();
+  const defaultCurrency = tenant?.defaultCurrency ?? 'USD';
+  const defaultTemplate = tenant?.defaultTemplate === 'modern' ? 'modern' : 'classic';
   const {
     register,
     handleSubmit,
     control,
     reset,
     setValue,
-    formState: { errors, isSubmitting },
+    getValues,
+    formState: { errors, isDirty, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
       customerId: '',
-      currency: 'USD',
-      template: 'classic',
+      currency: defaultCurrency,
+      template: defaultTemplate,
       issueDate: today,
       dueDate: addDaysIso(today, 30),
       discountAmount: '0.00',
@@ -103,6 +127,8 @@ export default function InvoiceFormPage({ docType = 'INVOICE' }: { docType?: Doc
 
   const { fields, append, remove } = useFieldArray({ control, name: 'lineItems' });
   const customerIdValue = useWatch({ control, name: 'customerId' });
+  const currency = useWatch({ control, name: 'currency' });
+  const currencies = CURRENCIES.includes(currency) ? CURRENCIES : [currency, ...CURRENCIES];
 
   function applyProduct(index: number, product: Product) {
     setValue(`lineItems.${index}.description`, product.name, {
@@ -113,46 +139,48 @@ export default function InvoiceFormPage({ docType = 'INVOICE' }: { docType?: Doc
     setValue(`lineItems.${index}.taxRate`, String(product.taxRate), { shouldDirty: true });
   }
 
+  // Only a new source can refresh a pristine form. A field can momentarily
+  // return to its initial value mid-keystroke. Resetting then loses focus.
+  const seen = useRef<typeof existing | string>(undefined);
   useEffect(() => {
-    if (existing) {
+    const source = isEdit ? existing : loadingTenant ? undefined : `${defaultCurrency}:${defaultTemplate}`;
+    if (!source || seen.current === source) return;
+    seen.current = source;
+    if (isDirty) return;
+    if (!isEdit) {
+      reset({ ...getValues(), currency: defaultCurrency, template: defaultTemplate });
+    } else if (existing) {
       reset({
         customerId: existing.customerId,
         currency: existing.currency,
         template: existing.template === 'modern' ? 'modern' : 'classic',
         issueDate: existing.issueDate,
         dueDate: existing.dueDate,
-        discountAmount: existing.discountAmount,
+        discountAmount: String(existing.discountAmount ?? 0),
         notes: existing.notes ?? '',
         terms: existing.terms ?? '',
         lineItems: existing.lineItems.map((li) => ({
           description: li.description,
-          quantity: li.quantity,
-          unitPrice: li.unitPrice,
-          taxRate: li.taxRate,
-          discountPercent: li.discountPercent,
+          quantity: String(li.quantity ?? 0),
+          unitPrice: String(li.unitPrice ?? 0),
+          taxRate: String(li.taxRate ?? 0),
+          discountPercent: String(li.discountPercent ?? 0),
         })),
       });
     }
-  }, [existing, reset]);
+  }, [existing, reset, getValues, isEdit, isDirty, loadingTenant, defaultCurrency, defaultTemplate]);
 
   async function onSubmit(values: FormValues) {
     const payload: InvoicePayload = {
-      customerId: values.customerId,
-      currency: values.currency,
+      customerId: isCredit && existing ? existing.customerId : values.customerId,
+      currency: isCredit && existing ? existing.currency : values.currency,
       template: values.template,
       issueDate: values.issueDate,
       dueDate: values.dueDate,
-      discountAmount: values.discountAmount,
+      ...amounts(values),
       notes: values.notes || undefined,
       terms: values.terms || undefined,
-      docType,
-      lineItems: values.lineItems.map((li) => ({
-        description: li.description.trim(),
-        quantity: li.quantity,
-        unitPrice: li.unitPrice,
-        taxRate: li.taxRate || '0',
-        discountPercent: li.discountPercent || '0',
-      })),
+      docType: type,
     };
 
     try {
@@ -161,18 +189,21 @@ export default function InvoiceFormPage({ docType = 'INVOICE' }: { docType?: Doc
         : await create.mutateAsync(payload);
       toast.success(
         isEdit
-          ? t(isEstimate ? 'estimates.updated' : 'invoices.updated')
+          ? t(isCredit ? 'creditNotes.updated' : isEstimate ? 'estimates.updated' : 'invoices.updated')
           : t(isEstimate ? 'estimates.createdToast' : 'invoices.created'),
       );
       navigate(`${base}/${saved.id}`);
     } catch (err) {
-      const detail = isAxiosError<ProblemDetail>(err) ? err.response?.data?.detail : undefined;
-      toast.error(detail ?? t('auth.errors.default'));
+      toastApiError(err, t('auth.errors.default'));
     }
   }
 
-  if (isEdit && loadingInvoice) {
+  if (isEdit ? loadingInvoice : loadingTenant) {
     return <div className="text-muted-foreground">{t('common.loading')}</div>;
+  }
+
+  if ((isEdit && existing?.status !== 'DRAFT') || (isCredit && !existing?.creditedInvoiceId)) {
+    return <div role="alert" className="text-destructive">{t('common.loadFailed')}</div>;
   }
 
   return (
@@ -180,7 +211,7 @@ export default function InvoiceFormPage({ docType = 'INVOICE' }: { docType?: Doc
       <PageHeader
         title={
           isEdit
-            ? t(isEstimate ? 'estimates.editTitle' : 'invoices.editTitle')
+            ? t(isCredit ? 'creditNotes.editTitle' : isEstimate ? 'estimates.editTitle' : 'invoices.editTitle')
             : t(isEstimate ? 'estimates.createTitle' : 'invoices.createTitle')
         }
         actions={
@@ -198,28 +229,33 @@ export default function InvoiceFormPage({ docType = 'INVOICE' }: { docType?: Doc
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
-              <Label>{t('invoices.fields.customer')} *</Label>
-              <CustomerCombobox
-                selectedId={customerIdValue}
-                selectedName={pickedCustomer?.name ?? existingCustomer.data?.name}
-                invalid={!!errors.customerId}
-                placeholder={t('invoices.fields.customerPlaceholder')}
-                onSelect={(c) => {
-                  setPickedCustomer(c ? { id: c.id, name: c.name } : null);
-                  setValue('customerId', c?.id ?? '', { shouldValidate: true, shouldDirty: true });
-                }}
-              />
+              <Label htmlFor="invoice-customer">{t('invoices.fields.customer')}</Label>
+              {isCredit ? (
+                <Input id="invoice-customer" value={existingCustomer.data?.name ?? existing?.customerId ?? ''} readOnly />
+              ) : (
+                <CustomerCombobox
+                  inputId="invoice-customer"
+                  selectedId={customerIdValue}
+                  selectedName={pickedCustomer?.name ?? existingCustomer.data?.name}
+                  invalid={!!errors.customerId}
+                  placeholder={t('invoices.fields.customerPlaceholder')}
+                  onSelect={(c) => {
+                    setPickedCustomer(c ? { id: c.id, name: c.name } : null);
+                    setValue('customerId', c?.id ?? '', { shouldValidate: true, shouldDirty: true });
+                  }}
+                />
+              )}
               {errors.customerId && (
                 <p className="text-xs text-destructive">{t('invoices.fields.customerRequired')}</p>
               )}
             </div>
             <div className="space-y-1.5">
-              <Label>{t('invoices.fields.currency')}</Label>
-              <select
+              <Label htmlFor="invoice-currency">{t('invoices.fields.currency')}</Label>
+              <select id="invoice-currency" disabled={isCredit}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                 {...register('currency')}
               >
-                {CURRENCIES.map((code) => (
+                {currencies.map((code) => (
                   <option key={code} value={code}>
                     {code}
                   </option>
@@ -227,20 +263,24 @@ export default function InvoiceFormPage({ docType = 'INVOICE' }: { docType?: Doc
               </select>
             </div>
             <div className="space-y-1.5">
-              <Label>{t('invoices.fields.discountAmount')}</Label>
-              <Input inputMode="decimal" {...register('discountAmount')} />
+              <Label htmlFor="invoice-discountAmount">{t('invoices.fields.discountAmount')}</Label>
+              <Input id="invoice-discountAmount" inputMode="decimal"
+                aria-invalid={!!errors.discountAmount} {...register('discountAmount')} />
+              {errors.discountAmount && (
+                <p role="alert" className="text-xs text-destructive">{t('auth.errors.VALIDATION_FAILED')}</p>
+              )}
             </div>
             <div className="space-y-1.5">
-              <Label>{t('invoices.fields.issueDate')} *</Label>
-              <Input type="date" aria-invalid={!!errors.issueDate} {...register('issueDate')} />
+              <Label htmlFor="invoice-issueDate">{t('invoices.fields.issueDate')} *</Label>
+              <Input id="invoice-issueDate" type="date" aria-invalid={!!errors.issueDate} {...register('issueDate')} />
             </div>
             <div className="space-y-1.5">
-              <Label>{t('invoices.fields.dueDate')} *</Label>
-              <Input type="date" aria-invalid={!!errors.dueDate} {...register('dueDate')} />
+              <Label htmlFor="invoice-dueDate">{t('invoices.fields.dueDate')} *</Label>
+              <Input id="invoice-dueDate" type="date" aria-invalid={!!errors.dueDate} {...register('dueDate')} />
             </div>
             <div className="space-y-1.5">
-              <Label>{t('invoices.fields.template')}</Label>
-              <select
+              <Label htmlFor="invoice-template">{t('invoices.fields.template')}</Label>
+              <select id="invoice-template"
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                 {...register('template')}
               >
@@ -265,6 +305,7 @@ export default function InvoiceFormPage({ docType = 'INVOICE' }: { docType?: Doc
                 <div className="col-span-12 space-y-1.5 sm:col-span-5">
                   {index === 0 && <Label className="text-xs">{t('invoices.fields.description')}</Label>}
                   <ProductAutocompleteInput
+                    label={`${t('invoices.fields.description')} ${index + 1}`}
                     placeholder={t('invoices.fields.descriptionPlaceholder')}
                     invalid={!!errors.lineItems?.[index]?.description}
                     registration={register(`lineItems.${index}.description`)}
@@ -273,19 +314,23 @@ export default function InvoiceFormPage({ docType = 'INVOICE' }: { docType?: Doc
                 </div>
                 <div className="col-span-3 space-y-1.5 sm:col-span-1">
                   {index === 0 && <Label className="text-xs">{t('invoices.fields.qty')}</Label>}
-                  <Input inputMode="decimal" {...register(`lineItems.${index}.quantity`)} />
+                  <Input inputMode="decimal" aria-label={`${t('invoices.fields.qty')} ${index + 1}`}
+                    aria-invalid={!!errors.lineItems?.[index]?.quantity} {...register(`lineItems.${index}.quantity`)} />
                 </div>
                 <div className="col-span-3 space-y-1.5 sm:col-span-2">
                   {index === 0 && <Label className="text-xs">{t('invoices.fields.unitPrice')}</Label>}
-                  <Input inputMode="decimal" {...register(`lineItems.${index}.unitPrice`)} />
+                  <Input inputMode="decimal" aria-label={`${t('invoices.fields.unitPrice')} ${index + 1}`}
+                    aria-invalid={!!errors.lineItems?.[index]?.unitPrice} {...register(`lineItems.${index}.unitPrice`)} />
                 </div>
                 <div className="col-span-3 space-y-1.5 sm:col-span-1">
                   {index === 0 && <Label className="text-xs">{t('invoices.fields.taxPct')}</Label>}
-                  <Input inputMode="decimal" {...register(`lineItems.${index}.taxRate`)} />
+                  <Input inputMode="decimal" aria-label={`${t('invoices.fields.taxPct')} ${index + 1}`}
+                    aria-invalid={!!errors.lineItems?.[index]?.taxRate} {...register(`lineItems.${index}.taxRate`)} />
                 </div>
                 <div className="col-span-3 space-y-1.5 sm:col-span-2">
                   {index === 0 && <Label className="text-xs">{t('invoices.fields.discPct')}</Label>}
-                  <Input inputMode="decimal" {...register(`lineItems.${index}.discountPercent`)} />
+                  <Input inputMode="decimal" aria-label={`${t('invoices.fields.discPct')} ${index + 1}`}
+                    aria-invalid={!!errors.lineItems?.[index]?.discountPercent} {...register(`lineItems.${index}.discountPercent`)} />
                 </div>
                 <div className="col-span-12 sm:col-span-1">
                   <Button
@@ -301,8 +346,8 @@ export default function InvoiceFormPage({ docType = 'INVOICE' }: { docType?: Doc
                 </div>
               </div>
             ))}
-            {errors.lineItems?.message && (
-              <p className="text-xs text-destructive">{errors.lineItems.message}</p>
+            {errors.lineItems && (
+              <p role="alert" className="text-xs text-destructive">{t('auth.errors.VALIDATION_FAILED')}</p>
             )}
             <TotalsPanel control={control} locale={i18n.language} />
           </CardContent>
@@ -314,12 +359,12 @@ export default function InvoiceFormPage({ docType = 'INVOICE' }: { docType?: Doc
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label>{t('invoices.fields.notes')}</Label>
-              <Textarea rows={3} {...register('notes')} />
+              <Label htmlFor="invoice-notes">{t('invoices.fields.notes')}</Label>
+              <Textarea id="invoice-notes" rows={3} {...register('notes')} />
             </div>
             <div className="space-y-1.5">
-              <Label>{t('invoices.fields.terms')}</Label>
-              <Textarea rows={3} {...register('terms')} />
+              <Label htmlFor="invoice-terms">{t('invoices.fields.terms')}</Label>
+              <Textarea id="invoice-terms" rows={3} {...register('terms')} />
             </div>
           </CardContent>
         </Card>
@@ -343,19 +388,53 @@ function TotalsPanel({ control, locale }: { control: Control<FormValues>; locale
   const discount = useWatch({ control, name: 'discountAmount' });
   const currency = useWatch({ control, name: 'currency' }) || 'USD';
 
-  const totals = useMemo(() => computeTotals(lineItems, discount), [lineItems, discount]);
+  const payload = useMemo(() => {
+    const result = previewSchema.safeParse({ lineItems, discountAmount: discount });
+    return result.success ? amounts(result.data) : null;
+  }, [lineItems, discount]);
+  const [preview, setPreview] = useState<{
+    request: NonNullable<typeof payload>;
+    totals: Awaited<ReturnType<typeof previewTotals>> | null;
+  }>();
 
+  useEffect(() => {
+    if (!payload) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void previewTotals(payload, controller.signal).then(
+        (totals) => {
+          if (!controller.signal.aborted) setPreview({ request: payload, totals });
+        },
+        () => {
+          if (!controller.signal.aborted) setPreview({ request: payload, totals: null });
+        },
+      );
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [payload]);
+
+  // Hide old totals on the very first render after an edit, before the debounce.
+  const totals = preview?.request === payload ? preview.totals : undefined;
   return (
-    <div className="ml-auto mt-4 max-w-xs space-y-1 rounded-md bg-muted/40 p-4 text-sm">
-      <Row label={t('invoices.totals.subtotal')} value={formatCurrency(totals.subtotal, currency, locale)} />
-      <Row label={t('invoices.totals.tax')} value={formatCurrency(totals.tax, currency, locale)} />
-      <Row label={t('invoices.totals.discount')} value={formatCurrency(totals.discount, currency, locale)} />
-      <div className="my-2 border-t" />
-      <Row
-        label={t('invoices.totals.total')}
-        value={formatCurrency(totals.total, currency, locale)}
-        bold
-      />
+    <div role="status" aria-label={t('invoices.totals.total')}
+      className="ml-auto mt-4 max-w-xs space-y-1 rounded-md bg-muted/40 p-4 text-sm">
+      {!payload ? t('invoices.previewHint') : totals === null ? t('invoices.previewFailed')
+        : !totals ? t('common.loading') : (
+        <>
+          <Row label={t('invoices.totals.subtotal')} value={formatCurrency(totals.subtotal, currency, locale)} />
+          <Row label={t('invoices.totals.tax')} value={formatCurrency(totals.taxTotal, currency, locale)} />
+          <Row label={t('invoices.totals.discount')} value={formatCurrency(totals.discountAmount, currency, locale)} />
+          <div className="my-2 border-t" />
+          <Row
+            label={t('invoices.totals.total')}
+            value={formatCurrency(totals.total, currency, locale)}
+            bold
+          />
+        </>
+      )}
     </div>
   );
 }
@@ -367,27 +446,4 @@ function Row({ label, value, bold }: { label: string; value: string; bold?: bool
       <span className="tabular-nums">{value}</span>
     </div>
   );
-}
-
-function computeTotals(lineItems: FormValues['lineItems'], discountAmount: string | undefined) {
-  let subtotal = 0;
-  let tax = 0;
-  for (const li of lineItems ?? []) {
-    const qty = num(li.quantity);
-    const unit = num(li.unitPrice);
-    const disc = num(li.discountPercent);
-    const taxRate = num(li.taxRate);
-    const lineAmount = qty * unit * (1 - disc / 100);
-    subtotal += lineAmount;
-    tax += lineAmount * (taxRate / 100);
-  }
-  const flatDiscount = Math.max(0, num(discountAmount));
-  const total = Math.max(0, subtotal + tax - flatDiscount);
-  return { subtotal, tax, discount: flatDiscount, total };
-}
-
-function num(v: string | undefined): number {
-  if (!v) return 0;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
 }

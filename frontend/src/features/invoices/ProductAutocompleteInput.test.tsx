@@ -60,6 +60,19 @@ beforeEach(() => {
 });
 
 describe('ProductAutocompleteInput', () => {
+  it('allows product selection with ArrowDown and Enter without submitting the form', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    renderInput(onPick);
+    await user.type(screen.getByPlaceholderText('What was delivered'), 'cons');
+    const option = await screen.findByRole('option');
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('combobox')).toHaveAttribute('aria-activedescendant', option.id);
+    await user.keyboard('{Enter}');
+    expect(onPick).toHaveBeenCalledWith(consulting);
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
+  });
+
   it('suggests matching products with their price while typing', async () => {
     const user = userEvent.setup();
     renderInput(vi.fn());
