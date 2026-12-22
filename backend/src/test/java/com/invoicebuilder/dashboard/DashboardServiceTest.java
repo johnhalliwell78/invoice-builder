@@ -4,6 +4,10 @@ import com.invoicebuilder.customer.CustomerRepository;
 import com.invoicebuilder.dashboard.dto.DashboardResponse;
 import com.invoicebuilder.invoice.InvoiceRepository;
 import com.invoicebuilder.invoice.InvoiceStatus;
+import com.invoicebuilder.receivables.ReceivablesQuery;
+import com.invoicebuilder.receivables.ReceivablesQuery.AgeTotal;
+import com.invoicebuilder.receivables.ReceivablesQuery.CurrencyDebt;
+import com.invoicebuilder.receivables.ReceivablesResponse.Age;
 import com.invoicebuilder.tenant.TenantContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,11 +22,11 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
@@ -37,16 +41,16 @@ class DashboardServiceTest {
     @Mock private InvoiceRepository invoiceRepository;
     @Mock private CustomerRepository customerRepository;
 
+    @Mock private ReceivablesQuery receivables;
+
     private DashboardService service;
 
     @BeforeEach
     void setUp() {
-        service = new DashboardService(invoiceRepository, customerRepository,
+        service = new DashboardService(invoiceRepository, customerRepository, receivables,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         TenantContext.set(TENANT_ID);
 
-        lenient().when(invoiceRepository.sumOpenByCurrencyAndStatus(eq(TENANT_ID), anyList()))
-                .thenReturn(List.of());
         lenient().when(invoiceRepository.sumPaidSinceByCurrency(eq(TENANT_ID), any()))
                 .thenReturn(List.of());
         lenient().when(invoiceRepository.countByStatus(TENANT_ID)).thenReturn(List.of());
@@ -63,10 +67,10 @@ class DashboardServiceTest {
 
     @Test
     void combinesOpenSumsIntoOutstandingAndOverdueTilesPerCurrency() {
-        when(invoiceRepository.sumOpenByCurrencyAndStatus(eq(TENANT_ID), anyList())).thenReturn(List.of(
-                new Object[]{"EUR", InvoiceStatus.SENT, new BigDecimal("100.00")},
-                new Object[]{"EUR", InvoiceStatus.OVERDUE, new BigDecimal("50.00")},
-                new Object[]{"USD", InvoiceStatus.VIEWED, new BigDecimal("30.00")}));
+        when(receivables.summary(TENANT_ID, java.time.LocalDate.of(2026, 7, 11), null)).thenReturn(Map.of(
+                "EUR", new CurrencyDebt(Map.of(Age.CURRENT, new AgeTotal(1, new BigDecimal("100.00")),
+                        Age.D1_30, new AgeTotal(1, new BigDecimal("50.00")))),
+                "USD", new CurrencyDebt(Map.of(Age.CURRENT, new AgeTotal(1, new BigDecimal("30.00"))))));
         when(invoiceRepository.sumPaidSinceByCurrency(eq(TENANT_ID), any())).thenReturn(
                 List.<Object[]>of(new Object[]{"EUR", new BigDecimal("200.00")}));
 

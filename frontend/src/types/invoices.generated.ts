@@ -67,6 +67,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/receivables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_7"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -77,6 +93,13 @@ export interface components {
             state?: string;
             street?: string;
             zip?: string;
+        };
+        AgeBucket: {
+            amount: string;
+            /** Format: int64 */
+            count: number;
+            /** @enum {string} */
+            key: "CURRENT" | "D1_30" | "D31_60" | "D61_90" | "D91_PLUS";
         };
         ApiResponseInvoiceResponse: {
             data?: components["schemas"]["InvoiceResponse"];
@@ -98,6 +121,12 @@ export interface components {
         };
         ApiResponsePublicInvoiceResponse: {
             data?: components["schemas"]["PublicInvoiceResponse"];
+            meta?: {
+                [key: string]: Record<string, never>;
+            };
+        };
+        ApiResponseReceivablesResponse: {
+            data?: components["schemas"]["ReceivablesResponse"];
             meta?: {
                 [key: string]: Record<string, never>;
             };
@@ -247,6 +276,42 @@ export interface components {
             terms?: string;
             total?: number;
         };
+        ReceivableRow: {
+            amountDue: string;
+            amountPaid: string;
+            /** @enum {string} */
+            bucket: "CURRENT" | "D1_30" | "D31_60" | "D61_90" | "D91_PLUS";
+            creditedAmount: string;
+            currency: string;
+            customerName: string;
+            /** Format: int32 */
+            daysPastDue: number;
+            /** Format: date */
+            dueDate: string;
+            /** Format: uuid */
+            id: string;
+            number: string;
+            total: string;
+        };
+        ReceivablesResponse: {
+            buckets: components["schemas"]["AgeBucket"][];
+            /** Format: date */
+            businessDate: string;
+            currency: string;
+            /** Format: int32 */
+            page: number;
+            rows: components["schemas"]["ReceivableRow"][];
+            /** Format: int32 */
+            size: number;
+            summaries: components["schemas"]["ReceivableSummary"][];
+            /** Format: int64 */
+            totalElements: number;
+        };
+        ReceivableSummary: {
+            currency: string;
+            open: string;
+            pastDue: string;
+        };
         Recipient: {
             address?: components["schemas"]["Address"];
             name?: string;
@@ -351,6 +416,33 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePublicInvoiceResponse"];
+                };
+            };
+        };
+    };
+    list_7: {
+        parameters: {
+            query?: {
+                bucket?: "ALL" | "PAST_DUE" | "CURRENT" | "D1_30" | "D31_60" | "D61_90" | "D91_PLUS";
+                currency?: string;
+                customerId?: string;
+                page?: number;
+                size?: number;
+                sort?: "OLDEST" | "NEWEST";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReceivablesResponse"];
                 };
             };
         };

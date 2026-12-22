@@ -13,6 +13,7 @@ import com.invoicebuilder.payment.PaymentService;
 import com.invoicebuilder.payment.ReversalReason;
 import com.invoicebuilder.payment.dto.PaymentRequest;
 import com.invoicebuilder.payment.dto.ReversalRequest;
+import com.invoicebuilder.receivables.ReceivablesQuery;
 import com.invoicebuilder.tenant.Tenant;
 import com.invoicebuilder.tenant.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class InvoiceSettlementIT extends IntegrationTestBase {
 
     @Autowired private PaymentService payments;
+    @Autowired private ReceivablesQuery receivables;
     private Tenant tenant;
     private Customer customer;
     private UUID invoiceId;
@@ -86,6 +88,8 @@ class InvoiceSettlementIT extends IntegrationTestBase {
         assertThat(reopened.getPaidAt()).isNull();
         assertThat(reopened.getAmountPaid()).isEqualByComparingTo("75.00");
         assertThat(reopened.getCreditedAmount()).isEqualByComparingTo("20.00");
+        assertThat(receivables.summary(tenant.getId(), LocalDate.now(), null).get("EUR").open())
+                .isEqualByComparingTo("5.00");
     }
 
     @Test

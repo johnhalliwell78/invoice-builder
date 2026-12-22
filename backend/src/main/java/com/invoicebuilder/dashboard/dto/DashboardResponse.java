@@ -1,5 +1,6 @@
 package com.invoicebuilder.dashboard.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.invoicebuilder.invoice.InvoiceStatus;
 
 import java.math.BigDecimal;
@@ -23,6 +24,14 @@ public record DashboardResponse(
             BigDecimal overdue,
             BigDecimal paidThisMonth
     ) {
+        // Keep existing numeric fields for older clients. Large aggregates need exact strings.
+        @JsonProperty public String outstandingExact() {
+            return outstanding.setScale(2).toPlainString();
+        }
+
+        @JsonProperty public String overdueExact() {
+            return overdue.setScale(2).toPlainString();
+        }
     }
 
     public record MonthAmount(String month, String currency, BigDecimal total) {

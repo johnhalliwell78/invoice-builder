@@ -68,15 +68,6 @@ public interface InvoiceRepository extends JpaRepository<Invoice, UUID> {
     // ---------- dashboard aggregates ----------
 
     @Query("""
-            select i.currency, i.status, sum(i.total) from Invoice i
-            where i.tenantId = :tenantId and i.status in :statuses
-              and i.docType = com.invoicebuilder.invoice.DocType.INVOICE
-            group by i.currency, i.status
-            """)
-    List<Object[]> sumOpenByCurrencyAndStatus(@Param("tenantId") UUID tenantId,
-                                              @Param("statuses") List<InvoiceStatus> statuses);
-
-    @Query("""
             select i.currency, sum(i.amountPaid) from Invoice i
             where i.tenantId = :tenantId and i.status = com.invoicebuilder.invoice.InvoiceStatus.PAID
               and i.docType = com.invoicebuilder.invoice.DocType.INVOICE

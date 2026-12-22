@@ -23,6 +23,7 @@ function collect(value) {
   }
 }
 for (const [path, method] of [
+  ['/api/v1/receivables', 'get'],
   ['/api/v1/invoices', 'get'],
   ['/api/v1/invoices/{id}', 'get'],
   ['/api/v1/public/invoices/{token}', 'get'],
@@ -39,6 +40,9 @@ const requiredDecimals = {
   PublicInvoiceResponse: balance,
   InvoiceListItem: balance,
   PreviewTotals: ['subtotal', 'taxTotal', 'discountAmount', 'total'],
+  ReceivableRow: ['total', 'amountPaid', 'creditedAmount', 'amountDue'],
+  ReceivableSummary: ['open', 'pastDue'],
+  AgeBucket: ['amount'],
 };
 for (const [name, fields] of Object.entries(requiredDecimals)) {
   for (const field of fields) {
