@@ -39,11 +39,20 @@ try {
     });
     const path = '/invoices/' + id;
     let writes = 0;
-    const count = req => { if (req.method() === 'PUT' && req.url() === api + path) writes++; };
+    let previews = 0;
+    let detailReads = 0;
+    const count = req => {
+      if (req.method() === 'GET' && req.url() === api + path) detailReads++;
+      if (req.method() === 'POST' && req.url() === api + '/invoices/preview-totals') previews++;
+      if (req.method() === 'PUT' && req.url() === api + path) writes++;
+    };
     page.on('request', count);
     await page.goto(path + '/edit');
     const input = page.getByLabel('Unit price 1', { exact: true });
     await input.waitFor();
+    const totals = page.getByRole('status', { name: 'Total' });
+    await totals.getByText(lines === 1 ? '€119.00' : '€11,900.00', { exact: true }).waitFor();
+    const initialPreviews = previews;
     await input.focus();
     const times = [];
     for (let i = 0; i < 35; i++) {
@@ -57,9 +66,16 @@ try {
       if (i >= 5) times.push(ms);
     }
     assert.equal(await input.inputValue(), '84');
+    // Wait for the debounced preview outside the timed samples.
+    await totals.getByText(lines === 1 ? '€199.92' : '€11,980.92', { exact: true }).waitFor();
+    assert.equal(await input.evaluate(el => document.activeElement === el), true);
     times.sort((a, b) => a - b);
     const percentile = p => times[Math.ceil(p * times.length) - 1].toFixed(1);
-    console.log({ lines, samples: times.length, medianMs: percentile(.5), p95Ms: percentile(.95), writes });
+    console.log(JSON.stringify({
+      lines, samples: times.length, medianMs: percentile(.5), p95Ms: percentile(.95),
+      detailReads, initialPreviews, editPreviews: previews - initialPreviews, writes,
+    }));
+    assert.equal(previews - initialPreviews, 1);
     assert.equal(writes, 0);
     page.off('request', count);
     if (lines === 1) {

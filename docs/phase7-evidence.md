@@ -48,6 +48,7 @@ Counts below refer to whole suites at each milestone. Integration tests are incl
 | P7.5 | 345 | 115 | 387 | 39 | Independent issuers, closing races, stale money decisions, accessibility and the isolated example. Fixed false dirtiness, message validation and a stalled post-Send refresh. |
 | P7.6 · opt-in | — | — | 401 | 42 | 135 focused tests. Ten keystrokes, one update after two quiet seconds. A delayed first response plus later edits produced two updates with revisions 0 and 1. No auto-create, estimate or credit writes. |
 | P7.6 · recovery | — | — | 412 | 48 | 146 focused tests. Fixed a duplicate clean exit and a retry after disabling during 401 refresh. Verified cancelled navigation, offline, hidden, account replacement, failed reads and one explicit save after conflict. |
+| P7.7 | — | — | 415 | 50 | 149 focused tests, 400 deterministic traces, every lifecycle phase reached, ordered 100-line save and separate issuer bundles. The rebuilt API matched the generated contract. |
 
 ### Manual release checks
 
@@ -62,3 +63,32 @@ The PostgreSQL race tests check the final ordered lines, totals, audit actions, 
 A bounded actor and a small typed reference reducer agreed on delayed acknowledgements with and without newer edits. The isolated Vite experiment measured entry and editor static imports with the same production settings, gzip per JavaScript file. The adapter prototype increased the editor from 210,101 to 224,513 bytes (+14,412 bytes, below the 25 KiB gate). The recipient import graph contained zero XState modules in both builds. The separate browser measurement includes the issuer shell and runs against the local production images.
 
 The pinned pair is `xstate@5.33.5` with `@xstate/react@6.1.0`, both MIT. The adapter peers include React 19 and XState ^5.28.0. The project used React 19.2.5, TypeScript 5.9.3 and pnpm 10.18.2. The lockfile was generated against the public registry and installed frozen. The actor owns state transitions and immutable server snapshots. React Hook Form owns the editable fields. TanStack Query owns remote reads and invalidation. Comparison and its translations load when the issuer opens the review.
+
+## State coverage and scale
+
+The model in `editorModel.test.ts` runs 400 deterministic fast-check traces of 5–25 events with seed `721007`. The independent model records server commits, the outstanding request, local edit numbers, accepted versions and competing reads. It checks each step for duplicate dispatch, unjustified promotion and discarded edits. A fixed sequence combines a GET before acknowledgement, another writer, another edit, rejection, a lost reply and an identity change. The graph enumerates one representative per editor phase. Real authorization, HTTP request counts and field values are checked separately in Chromium.
+
+On an Apple M1 Pro running macOS 15.5 and Chromium 161.0.8219.4, the script changes the first unit price on a production build. From each input event it waits for two animation frames. This local approximation of paint latency includes frame scheduling. Five warm-ups precede 30 samples at each size. p95 uses nearest rank.
+
+| Rows | Baseline median | Baseline p95 | P7.7 median | P7.7 p95 | P7.7 detail reads, initial previews, edit previews, writes |
+|---:|---:|---:|---:|---:|---|
+| 1 | 29.6 ms | 30.4 ms | 28.3 ms | 30.7 ms | 1, 1, 1, 0 |
+| 100 | 29.1 ms | 30.1 ms | 29.5 ms | 30.5 ms | 1, 1, 1, 0 |
+
+Autosave was off for the timing samples. The original baseline measured zero writes and did not count previews separately. In the separate opt-in browser check, changing the last price from €50 to €60 produced one new preview, one PUT, revision 1 and unchanged line order. The saved balances were €142.80 and €11,923.80 respectively.
+
+| JavaScript fetched on navigation | Baseline gzip bytes | P7.7 gzip bytes | Difference |
+|---|---:|---:|---:|
+| Editor including entry and issuer shell | 236,030 | 261,589 | +25,559 |
+| Anonymous recipient | 184,122 | 184,620 | +498 |
+
+The browser figures sum gzip sizes for distinct JavaScript resources during a fresh navigation, before opening the comparison. An initial shared translation bundle pushed the Vite entry over 500 kB. Loading editor and action strings with their respective issuer pages brought the entry below the warning threshold. The production import check also verifies that editor actors, issuer strings for draft operations and the comparison component stay outside the public route.
+
+Run in `frontend/` with the isolated stack active for the browser measurements.
+
+```sh
+corepack pnpm test:run src/features/invoices/draft/editorModel.test.ts
+corepack pnpm exec playwright test e2e/draftScale.spec.ts
+node scripts/check-draft-bundle.mjs
+node scripts/measure-draft.mjs
+```
