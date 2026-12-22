@@ -38,8 +38,8 @@ export const editableDetail = schema.extend({
   issueDate: z.string().date(),
   dueDate: z.string().date(),
   discountAmount: z.string().min(1),
-  notes: z.string().nullish(),
-  terms: z.string().nullish(),
+  notes: z.string().nullable(),
+  terms: z.string().nullable(),
   total: z.string().min(1),
 });
 

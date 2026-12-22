@@ -1,0 +1,23 @@
+{
+  "title": "Compare draft versions",
+  "description": "Choose each value to keep. Apply returns to the editor. Save separately to update the draft.",
+  "financial": "Customer, dates and line items",
+  "financialHint": "The customer, currency, dates, discount and all rows stay together.",
+  "credit": "Credit notes keep their source invoice, customer and currency.",
+  "original": "Original",
+  "mine": "Mine",
+  "latest": "Latest",
+  "same": "Both versions agree",
+  "choose": "Both sides changed. Choose one version.",
+  "suggested": "Suggested",
+  "result": "Selected result",
+  "unresolved": "Make a choice for every conflicting group to preview the result.",
+  "apply": "Apply to form",
+  "accept": "Accept latest version",
+  "stale": "The draft changed again. Go back and review the new version.",
+  "retry": "Retry preview",
+  "empty": "Empty",
+  "failed": "Could not calculate the selected total. Check the amounts and retry.",
+  "version": "Version {{revision}}",
+  "customerId": "Customer ID"
+}

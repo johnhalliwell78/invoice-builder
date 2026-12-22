@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { api, button, fixture, login, mailpit, web } from './fixtures.ts';
 
 test('two tabs: a stale note cannot roll the corrected amounts back', async ({ page, context, request }) => {
@@ -351,4 +351,67 @@ test('an offline save never becomes an automatic PUT after reconnect', async ({ 
   await expect(page.getByText(a.customer)).toBeVisible();
   expect(writes).toBe(0);
   expect((await a.read()).draftRevision).toBe('0');
+});
+
+async function correct(request: APIRequestContext, a: Account, revision: string,
+  description: string, notes?: string) {
+  const response = await request.put(api + a.path, {
+    headers: { ...a.headers, 'X-Draft-Revision': revision },
+    data: {
+      customerId: a.customerId, currency: 'EUR', issueDate: '2026-12-18', dueDate: '2030-01-01', notes,
+      lineItems: [{ description, quantity: '2', taxRate: '19', unitPrice: '60.00' }],
+    },
+  });
+  expect(response.status()).toBe(200);
+}
+
+test('apply preserves €142.80 without a write and a competing description restarts review', async ({ page, request }) => {
+  const a = await fixture(request);
+  const notes = await edit(page, a);
+  const price = page.getByLabel('Unit price 1', { exact: true });
+  const line = page.getByRole('combobox', { name: 'Description 1' });
+  const headers: string[] = [];
+  page.on('request', req => {
+    if (req.url() === api + a.path && req.method() === 'PUT') headers.push(req.headers()['x-draft-revision']);
+  });
+  await notes.fill('Local delivery instructions');
+  await correct(request, a, '0', 'Corrected');
+  await button(page, 'Save draft').click();
+  const openReview = button(page, 'Review changes');
+  await openReview.press('Enter');
+  const review = page.getByRole('dialog', { name: 'Compare draft versions' });
+  const result = review.getByRole('status', { name: 'Selected result' });
+  await expect(result).toContainText('€142.80 EUR');
+  await page.keyboard.press('Escape');
+  await expect(openReview).toBeFocused();
+  await expect(price).toHaveValue(/^100(?:\.00?)?$/);
+  await openReview.press('Enter');
+  await button(page, 'Apply to form').click();
+  await expect(price).toHaveValue(/^60(?:\.00?)?$/);
+  await expect(notes).toHaveValue('Local delivery instructions');
+  await expect(line).toHaveValue('Corrected');
+  expect(headers).toEqual(['0']);
+  expect(await a.read()).toMatchObject({ draftRevision: '1', notes: null, total: 142.8 });
+
+  await line.fill('Local description');
+  await correct(request, a, '1', 'Remote description');
+  await button(page, 'Save draft').click();
+  await openReview.click();
+  const group = review.getByRole('group', { name: 'Customer, dates and line items' });
+  await expect(group).toContainText('Both sides changed');
+  await expect(group.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(button(page, 'Apply to form')).toBeDisabled();
+  await group.getByRole('radio', { name: 'Latest' }).check();
+  await expect(result).toContainText('€142.80 EUR');
+  await button(page, 'Apply to form').click();
+  await expect(line).toHaveValue('Remote description');
+  await expect(notes).toHaveValue('Local delivery instructions');
+  expect(headers).toEqual(['0', '1']);
+  await button(page, 'Save draft').press('Enter');
+  await expect(page).toHaveURL(web + a.path);
+  expect(headers).toEqual(['0', '1', '2']);
+  expect(await a.read()).toMatchObject({
+    draftRevision: '3', total: 142.8, notes: 'Local delivery instructions',
+    lineItems: [{ description: 'Remote description', quantity: 2, taxRate: 19, unitPrice: 60 }],
+  });
 });

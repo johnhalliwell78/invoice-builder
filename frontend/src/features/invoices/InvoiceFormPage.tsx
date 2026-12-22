@@ -14,7 +14,7 @@ import { useCreateInvoice } from '@/hooks/useInvoices';
 import { useCustomer } from '@/hooks/useCustomers';
 import { CustomerCombobox } from '@/components/CustomerCombobox';
 import { useTenant } from '@/hooks/useTenant';
-import { previewTotals } from '@/api/invoices';
+import { useDraftPreview } from './draft/useDraftPreview';
 import type { Product } from '@/api/products';
 import { ProductAutocompleteInput } from './ProductAutocompleteInput';
 import { Button } from '@/components/ui/button';
@@ -338,32 +338,7 @@ function TotalsPanel({ control, locale }: { control: Control<FormValues>; locale
     const result = previewSchema.safeParse({ lineItems, discountAmount: discount });
     return result.success ? amounts(result.data) : null;
   }, [lineItems, discount]);
-  const [preview, setPreview] = useState<{
-    request: NonNullable<typeof payload>;
-    totals: Awaited<ReturnType<typeof previewTotals>> | null;
-  }>();
-
-  useEffect(() => {
-    if (!payload) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void previewTotals(payload, controller.signal).then(
-        (totals) => {
-          if (!controller.signal.aborted) setPreview({ request: payload, totals });
-        },
-        () => {
-          if (!controller.signal.aborted) setPreview({ request: payload, totals: null });
-        },
-      );
-    }, 300);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [payload]);
-
-  // Hide old totals on the very first render after an edit, before the debounce.
-  const totals = preview?.request === payload ? preview.totals : undefined;
+  const totals = useDraftPreview(payload);
   return (
     <div role="status" aria-label={t('invoices.totals.total')}
       className="ml-auto mt-4 max-w-xs space-y-1 rounded-md bg-muted/40 p-4 text-sm">

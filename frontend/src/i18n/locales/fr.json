@@ -43,7 +43,11 @@
     "unsaved": "Modifications non enregistrées",
     "customerMissing": "Ce client n’est plus disponible. Choisissez un autre client pour enregistrer vos modifications.",
     "creditCustomerMissing": "Le client d’origine n’est plus disponible. L’avoir doit conserver ce client.",
-    "textLimit": "Limitez le texte à 4000 caractères."
+    "textLimit": "Limitez le texte à 4000 caractères.",
+    "review": "Comparer les versions",
+    "invalidReview": "Corrigez les champs signalés pour comparer les versions ou abandonnez vos modifications.",
+    "applied": "Choix appliqués. Enregistrez le brouillon pour confirmer les modifications.",
+    "accepted": "Dernière version chargée. Aucune modification enregistrée."
   },
   "receivables": {
     "legacyBalance": "Vérifiez le code de devise « {{code}} ». Ces montants sont séparés du tableau. Solde {{open}}, dont {{pastDue}} en retard.",

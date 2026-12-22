@@ -115,7 +115,7 @@ export function Modal({ open, onClose, title, description, children, footer, siz
           </button>
         </header>
         <div className="flex-1 overflow-auto p-5">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t p-4">{footer}</div>}
+        {footer && <div className="flex flex-wrap justify-end gap-2 border-t p-4">{footer}</div>}
       </div>
     </div>
   );

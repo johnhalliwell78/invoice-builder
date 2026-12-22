@@ -88,3 +88,16 @@ it('sends the captured revision exactly, including above the safe integer limit'
     headers: { 'X-Draft-Revision': '9007199254740993' },
   });
 });
+
+it.each(['taxRate', 'discountPercent', 'notes', 'terms'])(
+  'never invents a replacement for an omitted private draft field %s', async field => {
+    const { draft } = await import('@/test/drafts');
+    const data = draft('1');
+    const row = { ...data.lineItems[0], amount: '100.00' };
+    data.lineItems = [row];
+    if (field in row) Reflect.deleteProperty(row, field);
+    else Reflect.deleteProperty(data, field);
+    vi.spyOn(api, 'get').mockResolvedValueOnce({ data: { data } });
+    await expect(getInvoice('i1')).rejects.toThrow();
+  },
+);

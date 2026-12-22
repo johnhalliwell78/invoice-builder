@@ -9,6 +9,17 @@ function placeholders(value: unknown): unknown {
   );
 }
 
+it('loads draft comparison with its dialog and preserves every translation key', async () => {
+  expect(i18n.exists('draftReview.title')).toBe(false);
+  await import('@/features/invoices/draft/DraftConflictReview');
+  for (const section of ['draftEditor', 'draftReview']) {
+    const source = placeholders(i18n.getResource('en', 'translation', section));
+    for (const locale of SUPPORTED_LOCALES) {
+      expect(placeholders(i18n.getResource(locale, 'translation', section))).toEqual(source);
+    }
+  }
+});
+
 it('loads review copy with the issuer page and preserves all locale keys and variables', async () => {
   expect(i18n.exists('cashActivity.title')).toBe(true);
   expect(i18n.exists('statement.title')).toBe(false);

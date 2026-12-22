@@ -32,8 +32,19 @@ function checked<T extends Settlement>(data: T): T {
   return { ...data, ...settlement.parse(data) };
 }
 
+// Legacy public views may omit optional values. A private draft is used for
+// full replacements, so require an explicit value (including a real null).
+const draftInputs = z.object({
+  notes: z.string().nullable(),
+  terms: z.string().nullable(),
+  lineItems: z.array(z.object({
+    taxRate: money.nullable(), discountPercent: money.nullable(),
+  })).min(1),
+});
+
 function checkedDetail(data: Invoice): Invoice {
   revision.parse(data.draftRevision);
+  if (data.status === 'DRAFT') draftInputs.parse(data);
   return checked(data);
 }
 

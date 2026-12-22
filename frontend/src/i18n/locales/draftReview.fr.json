@@ -1,0 +1,23 @@
+{
+  "title": "Comparer les brouillons",
+  "description": "Choisissez les valeurs à conserver. Appliquer vous ramène au formulaire. Enregistrez ensuite le brouillon.",
+  "financial": "Client, dates et lignes",
+  "financialHint": "Le client, la devise, les dates, la remise et toutes les lignes restent ensemble.",
+  "credit": "La facture d’origine, le client et la devise de l’avoir restent inchangés.",
+  "original": "Version initiale",
+  "mine": "Ma version",
+  "latest": "Dernière version",
+  "same": "Les deux versions concordent",
+  "choose": "Les deux versions ont été modifiées. Faites un choix.",
+  "suggested": "Suggestion",
+  "result": "Résultat sélectionné",
+  "unresolved": "Choisissez une version pour chaque conflit afin de voir le résultat.",
+  "apply": "Appliquer au formulaire",
+  "accept": "Accepter la dernière version",
+  "stale": "Le brouillon a encore changé. Revenez en arrière et vérifiez la nouvelle version.",
+  "retry": "Réessayer l’aperçu",
+  "empty": "Vide",
+  "failed": "Impossible de calculer le total sélectionné. Vérifiez les montants et réessayez.",
+  "version": "Version {{revision}}",
+  "customerId": "Identifiant client"
+}

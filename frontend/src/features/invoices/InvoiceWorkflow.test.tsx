@@ -614,3 +614,18 @@ it.each(['Notes', 'Payment terms'])('identifies the 4000-character limit in %s',
   expect(field).toHaveAccessibleDescription(/4000/);
   expect(api.updateInvoice).not.toHaveBeenCalled();
 });
+
+it('invalidates an otherwise fresh invoice list after explicitly accepting a remote version', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: false } } });
+  const list = ['invoices', 'list', { docType: 'INVOICE' }];
+  client.setQueryData(list, { content: [draft()] });
+  vi.mocked(api.getInvoice).mockResolvedValueOnce(draft()).mockResolvedValue(draft('1', { notes: 'Remote' }));
+  vi.mocked(api.updateInvoice).mockRejectedValueOnce({ isAxiosError: true, response: { status: 409 } });
+  const user = open('/invoices/i1/edit', client);
+  await user.type(await screen.findByLabelText('Notes'), 'Local');
+  await user.click(screen.getByRole('button', { name: 'Save draft' }));
+  await user.click(await screen.findByRole('button', { name: 'Discard my edits and reload' }));
+  expect(screen.getByLabelText('Notes')).toHaveValue('Remote');
+  expect(client.getQueryState(list)?.isInvalidated).toBe(true);
+  expect(api.updateInvoice).toHaveBeenCalledTimes(1);
+});

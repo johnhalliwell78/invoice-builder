@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useActorRef, useSelector } from '@xstate/react';
 import { isAxiosError } from 'axios';
 import { ZodError } from 'zod';
@@ -11,8 +12,16 @@ import { useInvoice, useUpdateInvoice } from '@/hooks/useInvoices';
 import { OfflineDraftError } from '@/hooks/useSessionMutation';
 import { useAuthStore } from '@/store/authStore';
 import type { DocType, Invoice, ProblemDetail } from '@/types/api';
+import { equivalent } from './compare';
 import { editorMachine } from './editorMachine';
 import { fromInvoice, payloadFor, schema, type FormValues } from './values';
+
+export interface Review {
+  base: Invoice;
+  latest: Invoice;
+  sequence: number;
+  mine: FormValues;
+}
 
 type Snapshot = SnapshotFrom<typeof editorMachine>;
 
@@ -39,6 +48,7 @@ export function useDraftEditor(
   const active = useRef(true);
   const current = useCallback(() => active.current && useAuthStore.getState().session === session &&
     actor.getSnapshot().value !== 'retired', [actor, session]);
+  const cache = useQueryClient();
   const detail = useInvoice(id, { refetchOnMount: 'always', retry: false });
   const update = useUpdateInvoice(id ?? '');
 
@@ -103,6 +113,13 @@ export function useDraftEditor(
     }
   }, [id, isFetchedAfterMount, data, error, actor, current, reset]);
 
+  useEffect(() => {
+    if (!current() || (!context.latest && phase !== 'missing')) return;
+    // A competing save or an unconfirmed response bypasses mutation success.
+    // Refetch the list on its next mount, including after accepting without PUT.
+    void cache.invalidateQueries({ queryKey: ['invoices', 'list'], refetchType: 'none' });
+  }, [cache, context.latest, current, phase]);
+
   // A conflict or lost write reply gets a distinct, cancellable authenticated GET.
   // An existing query result (including a matching value) cannot confirm a write.
   useEffect(() => {
@@ -163,6 +180,34 @@ export function useDraftEditor(
     if (actor.getSnapshot().value === 'clean' && !leaving.current) onSaved(doc);
   }
 
+  function beginReview(): Review | undefined {
+    const state = actor.getSnapshot();
+    const { base, latest, sequence } = state.context;
+    if (!current() || state.value !== 'review' || !base || !latest) return;
+    const parsed = schema.safeParse(getValues());
+    if (!parsed.success) {
+      void trigger(undefined, { shouldFocus: true });
+      return;
+    }
+    return { base, latest, sequence, mine: parsed.data };
+  }
+
+  function apply(review: Review, values: FormValues) {
+    const state = actor.getSnapshot();
+    if (!current() || state.value !== 'review' || state.context.latest !== review.latest ||
+        state.context.base !== review.base || state.context.sequence !== review.sequence) return;
+    const { latest } = review;
+    if (docType === 'CREDIT_NOTE' && (values.customerId !== latest.customerId ||
+        values.currency !== latest.currency)) return;
+    if (equivalent(values, fromInvoice(latest))) {
+      discard();
+      return 'accepted' as const;
+    }
+    actor.send({ type: 'APPLY', revision: latest.draftRevision, sequence: review.sequence });
+    reset(values);
+    return 'applied' as const;
+  }
+
   function discard() {
     if (!current() || actor.getSnapshot().value !== 'review') return;
     actor.send({ type: 'DISCARD' });
@@ -170,7 +215,7 @@ export function useDraftEditor(
   }
 
   return {
-    phase, context, blocker, save, discard,
+    phase, context, blocker, save, discard, apply, beginReview,
     rowsChanged: () => { if (id && current()) actor.send({ type: 'EDIT' }); },
     readOnly: phase === 'closed' || phase === 'exhausted' || phase === 'unavailable',
     loading: phase === 'loading' && !detail.isError,

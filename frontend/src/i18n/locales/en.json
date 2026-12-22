@@ -43,7 +43,11 @@
     "unsaved": "Unsaved changes",
     "customerMissing": "This customer is no longer available. Choose another customer to save your edits.",
     "creditCustomerMissing": "The original customer is no longer available. A credit note must keep that customer.",
-    "textLimit": "Use at most 4000 characters."
+    "textLimit": "Use at most 4000 characters.",
+    "review": "Review changes",
+    "invalidReview": "Correct the highlighted fields to compare versions, or discard your edits.",
+    "applied": "Choices applied. Save the draft to confirm your changes.",
+    "accepted": "Latest version loaded. No changes were saved."
   },
   "receivables": {
     "legacyBalance": "Check the currency code “{{code}}”. These balances are separate from the table. Open {{open}}, past due {{pastDue}}.",

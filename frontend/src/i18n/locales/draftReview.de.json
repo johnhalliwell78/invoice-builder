@@ -1,0 +1,23 @@
+{
+  "title": "Entwurfsversionen vergleichen",
+  "description": "Wähle die Werte aus, die du behalten möchtest. Übernehmen führt zurück zum Formular. Speichere dort den Entwurf.",
+  "financial": "Kunde, Daten und Positionen",
+  "financialHint": "Kunde, Währung, Daten, Rabatt und alle Positionen bleiben zusammen.",
+  "credit": "Rechnung, Kunde und Währung der Gutschrift bleiben unverändert.",
+  "original": "Ursprünglich",
+  "mine": "Meine Version",
+  "latest": "Aktuelle Version",
+  "same": "Beide Versionen stimmen überein",
+  "choose": "Beide Versionen wurden geändert. Wähle eine aus.",
+  "suggested": "Vorschlag",
+  "result": "Ausgewähltes Ergebnis",
+  "unresolved": "Wähle bei jedem Konflikt eine Version, um das Ergebnis zu sehen.",
+  "apply": "Ins Formular übernehmen",
+  "accept": "Aktuelle Version übernehmen",
+  "stale": "Der Entwurf hat sich erneut geändert. Gehe zurück und prüfe die neue Version.",
+  "retry": "Vorschau erneut laden",
+  "empty": "Leer",
+  "failed": "Der Gesamtbetrag konnte nicht berechnet werden. Prüfe die Beträge und versuche es erneut.",
+  "version": "Version {{revision}}",
+  "customerId": "Kunden-ID"
+}
