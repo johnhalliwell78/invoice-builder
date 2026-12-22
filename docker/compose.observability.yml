@@ -8,7 +8,10 @@ services:
       - source: scrape
         target: reminder.scrape.secret
     networks:
-      default: {}
+      # Compose 2.19 can lose the database network on a forced recreate
+      # when both endpoints have the same priority.
+      default:
+        priority: 100
       telemetry:
         aliases: [reminder-target]
   prometheus:

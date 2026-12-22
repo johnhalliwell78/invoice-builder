@@ -31,6 +31,18 @@ Keep the temporary directory private. Its individual files must be readable by t
 
 The worker remains enabled after a successful check. Follow [reminder operations](reminder-operations.md) to inspect uncertain sends. Never replay them automatically.
 
+### Backend restarts with Docker Compose 2.19.1
+
+The backend needs two networks. Its default network reaches PostgreSQL, Redis and Mailpit. The internal `telemetry` network carries the `reminder-target` alias for the management connector. The overlay gives the default network explicit priority so a forced recreation retains both attachments. Keep the management port private.
+
+If a restart reports `UnknownHostException: postgres`, check the backend's networks before investigating email delivery. Use the project from the drill above.
+
+```sh
+docker inspect --format '{{range $n, $_ := .NetworkSettings.Networks}}{{println $n}}{{end}}' "$(invoice_observe ps -aq backend)"
+```
+
+Expect both `invoice-e2e_default` and `invoice-e2e_telemetry`. A failed startup does not establish the outcome of a mail handoff. Inspect the job and history before taking further action.
+
 ### Local drill evidence · 18 December 2026
 
 The isolated run used the Java 21 boot JAR, PostgreSQL 16, Mailpit, Prometheus 3.13.7 and Grafana 13.3.3 on separate loopback ports. The first pending age rose from 4.7 to 9.7 seconds. After the outage, the second rose from 4.8 to 9.7 seconds. The [paused dashboard](images/reminders-paused.png) shows both the new pending job and the earlier unknown handoff. The [resumed dashboard](images/reminders-resumed.png) shows zero pending and one unknown.
