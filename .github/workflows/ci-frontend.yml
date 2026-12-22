@@ -60,6 +60,9 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Verify draft module isolation in production routes
+        run: node scripts/check-draft-bundle.mjs
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:

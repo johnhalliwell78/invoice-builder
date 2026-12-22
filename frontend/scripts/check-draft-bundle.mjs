@@ -23,6 +23,7 @@ function imports(route) {
     editor: count(/\/draft\/(?:editorMachine|useDraftEditor)\.ts$/),
     copy: count(/\/locales\/draftEditor\.(?:en|de|fr)\.json$/),
     actionCopy: count(/\/locales\/draftAction\.(?:en|de|fr)\.json$/),
+    reviewCopy: count(/\/locales\/draftReview\.(?:en|de|fr)\.json$/),
     review: count(/\/draft\/DraftConflictReview\.tsx$/),
   };
   console.log(route, sizes);
@@ -31,10 +32,13 @@ function imports(route) {
 
 const editor = imports('InvoiceFormPage');
 const detail = imports('InvoiceDetailPage');
+const review = imports('DraftConflictReview');
 const publicView = imports('PublicInvoicePage');
 assert.ok(editor.actors > 0 && editor.editor > 0);
-assert.equal(editor.review + editor.actionCopy, 0);
-assert.equal(detail.actors + detail.editor + detail.copy + detail.review, 0);
+assert.equal(editor.review + editor.actionCopy + editor.reviewCopy, 0);
+assert.equal(review.review, 1);
+assert.equal(review.reviewCopy, 3);
+assert.equal(detail.actors + detail.editor + detail.copy + detail.review + detail.reviewCopy, 0);
 assert.equal(detail.actionCopy, 3);
-assert.equal(publicView.actors + publicView.editor + publicView.copy + publicView.actionCopy + publicView.review, 0);
+assert.equal(publicView.actors + publicView.editor + publicView.copy + publicView.actionCopy + publicView.review + publicView.reviewCopy, 0);
 assert.equal(editor.copy, 3);

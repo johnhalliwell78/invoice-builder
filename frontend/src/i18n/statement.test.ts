@@ -9,16 +9,17 @@ function placeholders(value: unknown): unknown {
   );
 }
 
-it('loads draft comparison with its dialog and preserves every translation key', async () => {
+it('registers independent draft translations with matching keys and placeholders', async () => {
   expect(i18n.exists('draftEditor.saved')).toBe(false);
-  await import('@/features/invoices/InvoiceFormPage');
+  await import('./draftEditor');
   expect(i18n.exists('draftEditor.saved')).toBe(true);
   expect(i18n.exists('draftEditor.previewError')).toBe(false);
   expect(i18n.exists('draftAction.previewError')).toBe(false);
-  await import('@/features/invoices/InvoiceDetailPage');
+  await import('./draftAction');
   expect(i18n.exists('draftAction.previewError')).toBe(true);
   expect(i18n.exists('draftReview.title')).toBe(false);
-  await import('@/features/invoices/draft/DraftConflictReview');
+  await import('./draftReview');
+  expect(i18n.exists('draftReview.title')).toBe(true);
   for (const section of ['draftEditor', 'draftAction', 'draftReview']) {
     const source = placeholders(i18n.getResource('en', 'translation', section));
     for (const locale of SUPPORTED_LOCALES) {
