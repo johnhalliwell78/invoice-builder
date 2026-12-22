@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
 import { isAxiosError } from 'axios';
 import { toast } from 'sonner';
+import { useAuthPageActive } from './useAuthPageActive';
 
 import { acceptInvite, getInviteInfo, type InviteInfo } from '@/api/users';
 import { Button } from '@/components/ui/button';
@@ -32,9 +33,14 @@ const schema = z.object({
 type FormValues = z.infer<typeof schema>;
 
 export default function InviteAcceptPage() {
+  const { token } = useParams<{ token: string }>();
+  return <InvitationForm key={token} token={token} />;
+}
+
+function InvitationForm({ token }: { token?: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { token } = useParams<{ token: string }>();
+  const active = useAuthPageActive();
   const [info, setInfo] = useState<InviteInfo | null>(null);
   const [invalid, setInvalid] = useState(false);
 
@@ -49,18 +55,22 @@ export default function InviteAcceptPage() {
 
   useEffect(() => {
     if (!token) return;
+    let cancelled = false;
     getInviteInfo(token)
-      .then(setInfo)
-      .catch(() => setInvalid(true));
+      .then((invitation) => { if (!cancelled) setInfo(invitation); })
+      .catch(() => { if (!cancelled) setInvalid(true); });
+    return () => { cancelled = true; };
   }, [token]);
 
   async function onSubmit(values: FormValues) {
-    if (!token) return;
+    if (!token || !active()) return;
     try {
       await acceptInvite(token, values);
+      if (!active()) return;
       toast.success(t('invite.accepted'));
       navigate('/login', { replace: true });
     } catch (err) {
+      if (!active()) return;
       const detail = isAxiosError<ProblemDetail>(err) ? err.response?.data?.detail : undefined;
       toast.error(detail ?? t('invite.invalid'));
     }

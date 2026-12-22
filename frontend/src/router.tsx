@@ -3,7 +3,9 @@ import { lazy, Suspense } from 'react';
 
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { AnonymousRoute } from '@/components/AnonymousRoute';
-import { AppShell } from '@/components/layout/AppShell';
+const AppShell = lazy(async () => ({
+  default: (await import('@/components/layout/AppShell')).AppShell,
+}));
 
 const LoginPage = lazy(() => import('@/features/auth/LoginPage'));
 const RegisterPage = lazy(() => import('@/features/auth/RegisterPage'));
@@ -22,8 +24,10 @@ const ReportsPage = lazy(() => import('@/features/reports/ReportsPage'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
 const InviteAcceptPage = lazy(() => import('@/features/auth/InviteAcceptPage'));
 
-const Fallback = () => (
-  <div className="flex min-h-screen items-center justify-center text-muted-foreground">Loading…</div>
+const fallback = (
+  <div className="text-muted-foreground flex min-h-screen items-center justify-center">
+    Loading…
+  </div>
 );
 
 export const router = createBrowserRouter([
@@ -33,7 +37,7 @@ export const router = createBrowserRouter([
       {
         path: '/login',
         element: (
-          <Suspense fallback={<Fallback />}>
+          <Suspense fallback={fallback}>
             <LoginPage />
           </Suspense>
         ),
@@ -41,7 +45,7 @@ export const router = createBrowserRouter([
       {
         path: '/register',
         element: (
-          <Suspense fallback={<Fallback />}>
+          <Suspense fallback={fallback}>
             <RegisterPage />
           </Suspense>
         ),
@@ -51,7 +55,7 @@ export const router = createBrowserRouter([
   {
     path: '/auth/oauth2/callback',
     element: (
-      <Suspense fallback={<Fallback />}>
+      <Suspense fallback={fallback}>
         <OAuth2CallbackPage />
       </Suspense>
     ),
@@ -59,7 +63,7 @@ export const router = createBrowserRouter([
   {
     path: '/i/:token',
     element: (
-      <Suspense fallback={<Fallback />}>
+      <Suspense fallback={fallback}>
         <PublicInvoicePage />
       </Suspense>
     ),
@@ -67,7 +71,7 @@ export const router = createBrowserRouter([
   {
     path: '/invite/:token',
     element: (
-      <Suspense fallback={<Fallback />}>
+      <Suspense fallback={fallback}>
         <InviteAcceptPage />
       </Suspense>
     ),
@@ -76,12 +80,16 @@ export const router = createBrowserRouter([
     element: <ProtectedRoute />,
     children: [
       {
-        element: <AppShell />,
+        element: (
+          <Suspense fallback={fallback}>
+            <AppShell />
+          </Suspense>
+        ),
         children: [
           {
             index: true,
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <DashboardPage />
               </Suspense>
             ),
@@ -89,7 +97,7 @@ export const router = createBrowserRouter([
           {
             path: 'invoices',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <InvoiceListPage />
               </Suspense>
             ),
@@ -97,7 +105,7 @@ export const router = createBrowserRouter([
           {
             path: 'invoices/new',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <InvoiceFormPage />
               </Suspense>
             ),
@@ -105,7 +113,7 @@ export const router = createBrowserRouter([
           {
             path: 'invoices/:id',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <InvoiceDetailPage />
               </Suspense>
             ),
@@ -113,7 +121,7 @@ export const router = createBrowserRouter([
           {
             path: 'invoices/:id/edit',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <InvoiceFormPage />
               </Suspense>
             ),
@@ -121,7 +129,7 @@ export const router = createBrowserRouter([
           {
             path: 'customers',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <CustomerListPage />
               </Suspense>
             ),
@@ -129,7 +137,7 @@ export const router = createBrowserRouter([
           {
             path: 'customers/new',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <CustomerFormPage />
               </Suspense>
             ),
@@ -137,7 +145,7 @@ export const router = createBrowserRouter([
           {
             path: 'customers/:id',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <CustomerFormPage />
               </Suspense>
             ),
@@ -145,7 +153,7 @@ export const router = createBrowserRouter([
           {
             path: 'estimates',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <InvoiceListPage docType="ESTIMATE" />
               </Suspense>
             ),
@@ -153,7 +161,7 @@ export const router = createBrowserRouter([
           {
             path: 'estimates/new',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <InvoiceFormPage docType="ESTIMATE" />
               </Suspense>
             ),
@@ -161,7 +169,7 @@ export const router = createBrowserRouter([
           {
             path: 'estimates/:id',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <InvoiceDetailPage />
               </Suspense>
             ),
@@ -169,7 +177,7 @@ export const router = createBrowserRouter([
           {
             path: 'estimates/:id/edit',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <InvoiceFormPage docType="ESTIMATE" />
               </Suspense>
             ),
@@ -177,7 +185,7 @@ export const router = createBrowserRouter([
           {
             path: 'products',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <ProductListPage />
               </Suspense>
             ),
@@ -185,7 +193,7 @@ export const router = createBrowserRouter([
           {
             path: 'products/new',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <ProductFormPage />
               </Suspense>
             ),
@@ -193,7 +201,7 @@ export const router = createBrowserRouter([
           {
             path: 'products/:id',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <ProductFormPage />
               </Suspense>
             ),
@@ -201,7 +209,7 @@ export const router = createBrowserRouter([
           {
             path: 'recurring',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <RecurringPage />
               </Suspense>
             ),
@@ -209,15 +217,23 @@ export const router = createBrowserRouter([
           {
             path: 'credit-notes',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <InvoiceListPage docType="CREDIT_NOTE" />
+              </Suspense>
+            ),
+          },
+          {
+            path: 'credit-notes/:id/edit',
+            element: (
+              <Suspense fallback={fallback}>
+                <InvoiceFormPage docType="CREDIT_NOTE" />
               </Suspense>
             ),
           },
           {
             path: 'credit-notes/:id',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <InvoiceDetailPage />
               </Suspense>
             ),
@@ -225,7 +241,7 @@ export const router = createBrowserRouter([
           {
             path: 'reports',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <ReportsPage />
               </Suspense>
             ),
@@ -233,7 +249,7 @@ export const router = createBrowserRouter([
           {
             path: 'settings',
             element: (
-              <Suspense fallback={<Fallback />}>
+              <Suspense fallback={fallback}>
                 <SettingsPage />
               </Suspense>
             ),

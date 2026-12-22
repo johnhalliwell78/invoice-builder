@@ -20,7 +20,7 @@ public record RegisterRequest(
 
         @NotBlank @Size(max = 255) String tenantName,
 
-        @Size(min = 3, max = 3) String defaultCurrency,
+        @Size(min = 3, max = 3) @Pattern(regexp = "[A-Za-z]{3}") String defaultCurrency,
 
         @Size(min = 2, max = 5) String defaultLocale
 ) {

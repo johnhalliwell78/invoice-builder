@@ -42,6 +42,7 @@ public class SecurityConfig {
             "/login/oauth2/**",
             "/api/v1/public/**",
             "/ws/**",
+            "/readyz", "/livez",
             "/actuator/health",
             "/actuator/health/**",
             "/actuator/info",
@@ -71,7 +72,7 @@ public class SecurityConfig {
         CorsConfiguration cors = new CorsConfiguration();
         cors.setAllowedOrigins(appProperties.cors().allowedOrigins());
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With", "X-Session-User"));
         cors.setExposedHeaders(List.of("Authorization", "Content-Disposition"));
         cors.setAllowCredentials(true);
         cors.setMaxAge(3600L);
@@ -100,6 +101,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
+                        .requestMatchers("/actuator/**").denyAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)

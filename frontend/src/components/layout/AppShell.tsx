@@ -1,7 +1,20 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LogOut, LayoutDashboard, FileText, FileClock, FileMinus, Package, Repeat, Users, BarChart3, Settings } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  LogOut,
+  Menu,
+  LayoutDashboard,
+  FileText,
+  FileClock,
+  FileMinus,
+  Package,
+  Repeat,
+  Users,
+  BarChart3,
+  Settings,
+} from 'lucide-react';
 
 import { logout as logoutApi } from '@/api/auth';
 import { useAuthStore } from '@/store/authStore';
@@ -15,17 +28,25 @@ export function AppShell() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
-  const clearAuth = useAuthStore((s) => s.clearAuth);
-  const [signingOut, setSigningOut] = useState(false);
+  const session = useAuthStore((s) => s.session);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   useNotificationSocket();
 
   async function handleLogout() {
-    setSigningOut(true);
+    const current = useAuthStore.getState();
+    if (session !== current.session || !current.user) return;
+    current.clearAuth({ loggingOut: true });
+    const pending = useAuthStore.getState().session;
     try {
-      await logoutApi();
+      await logoutApi(current.user.id);
+    } catch {
+      if (pending === useAuthStore.getState().session) toast.error(t('auth.errors.logoutFailed'));
     } finally {
-      clearAuth();
-      navigate('/login', { replace: true });
+      if (pending === useAuthStore.getState().session) {
+        useAuthStore.getState().markInitialized();
+        navigate('/login', { replace: true });
+      }
     }
   }
 
@@ -42,9 +63,41 @@ export function AppShell() {
   ];
 
   return (
-    <div className="grid min-h-screen grid-cols-[16rem_1fr] bg-muted/30">
-      <aside className="flex flex-col gap-6 border-r bg-background p-4">
-        <Link to="/" className="px-2 text-lg font-semibold tracking-tight">
+    <div
+      className="bg-muted/30 grid min-h-screen grid-cols-1 grid-rows-[auto_auto_1fr] lg:grid-cols-[16rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr]"
+      onKeyDown={(event) => {
+        if (menuOpen && event.key === 'Escape') {
+          setMenuOpen(false);
+          menuButton.current?.focus();
+        }
+      }}
+    >
+      <header className="bg-background flex items-center justify-between border-b px-4 py-3 lg:col-start-2 lg:justify-end lg:px-8">
+        <Button
+          ref={menuButton}
+          className="lg:hidden"
+          variant="ghost"
+          size="icon"
+          aria-controls="main-menu"
+          aria-label={t('nav.menu')}
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen(!menuOpen)}
+        >
+          <Menu className="size-5" aria-hidden />
+        </Button>
+        <Link to="/" className="font-semibold lg:hidden" onClick={() => setMenuOpen(false)}>
+          {t('app.name')}
+        </Link>
+        <NotificationBell />
+      </header>
+      <aside
+        id="main-menu"
+        className={cn(
+          menuOpen ? 'flex' : 'hidden',
+          'bg-background min-w-0 flex-col gap-6 border-r p-4 lg:row-span-2 lg:row-start-1 lg:flex',
+        )}
+      >
+        <Link to="/" className="hidden px-2 text-lg font-semibold tracking-tight lg:block">
           {t('app.name')}
         </Link>
         <nav className="flex flex-col gap-1">
@@ -52,6 +105,7 @@ export function AppShell() {
             <NavLink
               key={item.to}
               to={item.to}
+              onClick={() => setMenuOpen(false)}
               end={item.end}
               className={({ isActive }) =>
                 cn(
@@ -70,25 +124,20 @@ export function AppShell() {
         <div className="mt-auto flex flex-col gap-2 px-2">
           <LanguageSwitcher />
           {user && (
-            <div className="rounded-md border bg-card p-2 text-xs">
+            <div className="bg-card rounded-md border p-2 text-xs">
               <div className="font-medium">{user.fullName}</div>
-              <div className="truncate text-muted-foreground">{user.email}</div>
+              <div className="text-muted-foreground truncate">{user.email}</div>
             </div>
           )}
-          <Button variant="ghost" size="sm" onClick={() => void handleLogout()} disabled={signingOut}>
+          <Button variant="ghost" size="sm" onClick={() => void handleLogout()} disabled={!user}>
             <LogOut className="mr-2 h-4 w-4" />
             {t('nav.logout')}
           </Button>
         </div>
       </aside>
-      <div className="flex flex-col">
-        <header className="flex items-center justify-end border-b bg-background px-8 py-3">
-          <NotificationBell />
-        </header>
-        <main className="p-8">
-          <Outlet />
-        </main>
-      </div>
+      <main className="row-start-3 min-w-0 p-4 sm:p-8 lg:col-start-2 lg:row-start-2">
+        <Outlet />
+      </main>
     </div>
   );
 }

@@ -83,7 +83,7 @@ public class AuthService {
         tenant.setName(request.tenantName().trim());
         tenant.setSlug(slugGenerator.generate(request.tenantName()));
         if (request.defaultCurrency() != null) {
-            tenant.setDefaultCurrency(request.defaultCurrency().toUpperCase());
+            tenant.setDefaultCurrency(request.defaultCurrency().toUpperCase(java.util.Locale.ROOT));
         }
         if (request.defaultLocale() != null) {
             tenant.setDefaultLocale(request.defaultLocale());
@@ -140,15 +140,15 @@ public class AuthService {
     }
 
     @Transactional
-    public AuthResult refresh(String refreshToken) {
-        UUID userId = refreshTokenService.resolveUserId(refreshToken);
+    public AuthResult refresh(String refreshToken, UUID expectedUser) {
+        UUID userId = refreshTokenService.consume(refreshToken, expectedUser);
         AppUser user = userRepository.findById(userId)
                 .orElseThrow(() -> new AppException(ErrorCode.REFRESH_TOKEN_INVALID, "User not found"));
         if (!user.isActive()) {
             throw new AppException(ErrorCode.USER_INACTIVE, "User account is deactivated");
         }
 
-        RefreshTokenService.IssuedToken rotated = refreshTokenService.rotate(refreshToken);
+        RefreshTokenService.IssuedToken rotated = refreshTokenService.issue(userId);
         String accessToken = jwtService.generateAccessToken(user);
         AuthResponse body = AuthResponse.of(
                 accessToken,
@@ -158,11 +158,11 @@ public class AuthService {
     }
 
     @Transactional
-    public void logout(String refreshToken) {
+    public void logout(String refreshToken, UUID expectedUser) {
         if (refreshToken == null || refreshToken.isBlank()) {
             return;
         }
-        refreshTokenService.revoke(refreshToken);
+        refreshTokenService.revoke(refreshToken, expectedUser);
     }
 
     @Transactional(readOnly = true)

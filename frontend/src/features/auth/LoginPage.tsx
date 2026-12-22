@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { useAuthPageActive } from './useAuthPageActive';
 
 import { login as loginApi, oauth2AuthorizeUrl } from '@/api/auth';
 import { useAuthStore } from '@/store/authStore';
@@ -30,6 +31,7 @@ type LoginForm = z.infer<typeof loginSchema>;
 export default function LoginPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const active = useAuthPageActive();
   const location = useLocation();
   const setAuth = useAuthStore((s) => s.setAuth);
   const errorMessage = useAuthErrorMessage();
@@ -42,14 +44,17 @@ export default function LoginPage() {
   } = useForm<LoginForm>({ resolver: zodResolver(loginSchema) });
 
   async function onSubmit(values: LoginForm) {
+    if (!active()) return;
     setSubmitting(true);
     try {
       const { accessToken, user } = await loginApi(values);
+      if (!active()) return;
       setAuth(accessToken, user);
-      const dest = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? '/';
-      navigate(dest, { replace: true });
+      const from = (location.state as { from?: { pathname: string; search?: string } } | null)?.from;
+      const pathname = from?.pathname ?? '/';
+      navigate(pathname, { replace: true });
     } catch (err) {
-      toast.error(errorMessage(err));
+      if (active()) toast.error(errorMessage(err));
     } finally {
       setSubmitting(false);
     }

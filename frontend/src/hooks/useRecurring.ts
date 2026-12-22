@@ -1,4 +1,5 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSessionMutation } from '@/hooks/useSessionMutation';
 import {
   deleteRecurring,
   listRecurring,
@@ -19,7 +20,7 @@ export function useRecurringList(params: { page?: number; size?: number }) {
 
 export function useToggleRecurring() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (id: string) => toggleRecurring(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
@@ -27,7 +28,7 @@ export function useToggleRecurring() {
 
 export function useDeleteRecurring() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (id: string) => deleteRecurring(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
@@ -35,7 +36,7 @@ export function useDeleteRecurring() {
 
 export function useMakeRecurring(invoiceId: string) {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (payload: MakeRecurringPayload) => makeRecurring(invoiceId, payload),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });

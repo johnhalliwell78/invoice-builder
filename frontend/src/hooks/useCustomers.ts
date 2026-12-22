@@ -1,10 +1,10 @@
 import {
   keepPreviousData,
   useInfiniteQuery,
-  useMutation,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { useSessionMutation } from '@/hooks/useSessionMutation';
 import {
   createCustomer,
   deleteCustomer,
@@ -48,7 +48,7 @@ export function useCustomer(id: string | undefined) {
 
 export function useCreateCustomer() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (payload: CustomerPayload) => createCustomer(payload),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
@@ -56,7 +56,7 @@ export function useCreateCustomer() {
 
 export function useUpdateCustomer(id: string) {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (payload: CustomerPayload) => updateCustomer(id, payload),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
@@ -64,7 +64,7 @@ export function useUpdateCustomer(id: string) {
 
 export function useDeleteCustomer() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (id: string) => deleteCustomer(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });

@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSessionMutation } from '@/hooks/useSessionMutation';
 import {
   getUnreadCount,
   listNotifications,
@@ -28,7 +29,7 @@ export function useNotificationList(enabled: boolean) {
 
 export function useMarkRead() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (id: string) => markNotificationRead(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
@@ -36,7 +37,7 @@ export function useMarkRead() {
 
 export function useMarkAllRead() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: () => markAllNotificationsRead(),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });

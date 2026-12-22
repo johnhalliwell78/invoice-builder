@@ -57,48 +57,44 @@ public class RefreshTokenService {
         return new IssuedToken(raw, expiresAt);
     }
 
-    /**
-     * Validates the supplied raw token and atomically rotates it: the existing
-     * record is revoked and a new one is issued. Returns the new opaque token.
-     */
+    /** Consume once under the row lock. AuthService issues the replacement in the same transaction. */
     @Transactional
-    public IssuedToken rotate(String rawToken) {
-        RefreshToken existing = findActive(rawToken);
-        existing.setRevokedAt(OffsetDateTime.now(clock));
-        repository.save(existing);
-        return issue(existing.getUserId());
-    }
-
-    @Transactional(readOnly = true)
-    public UUID resolveUserId(String rawToken) {
-        return findActive(rawToken).getUserId();
-    }
-
-    @Transactional
-    public void revoke(String rawToken) {
-        repository.findByTokenHash(hash(rawToken))
-                .filter(rt -> rt.getRevokedAt() == null)
-                .ifPresent(rt -> {
-                    rt.setRevokedAt(OffsetDateTime.now(clock));
-                    repository.save(rt);
-                });
-    }
-
-    @Transactional
-    public void revokeAllForUser(UUID userId) {
-        repository.revokeAllForUser(userId, OffsetDateTime.now(clock));
-    }
-
-    private RefreshToken findActive(String rawToken) {
+    public UUID consume(String rawToken, UUID expectedUser) {
         if (rawToken == null || rawToken.isBlank()) {
             throw new AppException(ErrorCode.REFRESH_TOKEN_INVALID, "Missing refresh token");
         }
         RefreshToken token = repository.findByTokenHash(hash(rawToken))
                 .orElseThrow(() -> new AppException(ErrorCode.REFRESH_TOKEN_INVALID, "Refresh token not recognized"));
-        if (token.isExpiredOrRevoked(OffsetDateTime.now(clock))) {
+        checkOwner(token, expectedUser);
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        if (token.isExpiredOrRevoked(now)) {
             throw new AppException(ErrorCode.REFRESH_TOKEN_INVALID, "Refresh token expired or revoked");
         }
-        return token;
+        token.setRevokedAt(now);
+        return token.getUserId();
+    }
+
+    @Transactional
+    public void revoke(String rawToken, UUID expectedUser) {
+        repository.findByTokenHash(hash(rawToken)).ifPresent(token -> {
+            checkOwner(token, expectedUser);
+            if (token.getRevokedAt() == null) {
+                token.setRevokedAt(OffsetDateTime.now(clock));
+            }
+        });
+    }
+
+    // A stale tab may have another account's cookie. This hint can only reject a
+    // mismatch. The opaque cookie remains the sole source of the user identity.
+    private static void checkOwner(RefreshToken token, UUID expectedUser) {
+        if (expectedUser != null && !expectedUser.equals(token.getUserId())) {
+            throw new AppException(ErrorCode.REFRESH_TOKEN_INVALID, "Session changed");
+        }
+    }
+
+    @Transactional
+    public void revokeAllForUser(UUID userId) {
+        repository.revokeAllForUser(userId, OffsetDateTime.now(clock));
     }
 
     private static String generateRandomToken() {

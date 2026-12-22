@@ -47,6 +47,9 @@ spring:
     properties:
       mail:
         smtp:
+          connectiontimeout: 10000
+          timeout: 20000
+          writetimeout: 20000
           auth: ${MAIL_SMTP_AUTH:false}
           starttls.enable: ${MAIL_SMTP_STARTTLS:false}
 
@@ -69,10 +72,14 @@ server:
     include-exception: false
 
 management:
+  prometheus:
+    metrics:
+      export:
+        enabled: false
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info
       base-path: /actuator
   endpoint:
     health:

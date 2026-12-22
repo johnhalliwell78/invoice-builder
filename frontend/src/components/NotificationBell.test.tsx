@@ -68,7 +68,7 @@ describe('NotificationBell', () => {
     renderBell();
     await screen.findByText('2');
 
-    await user.click(screen.getByRole('button', { name: 'Notifications' }));
+    await user.click(screen.getByRole('button', { name: 'Notifications 2' }));
 
     expect(await screen.findByText('Invoice INV-2026-0007 was paid')).toBeInTheDocument();
   });
@@ -77,7 +77,7 @@ describe('NotificationBell', () => {
     const user = userEvent.setup();
     renderBell();
     await screen.findByText('2');
-    await user.click(screen.getByRole('button', { name: 'Notifications' }));
+    await user.click(screen.getByRole('button', { name: 'Notifications 2' }));
     const item = await screen.findByText('Invoice INV-2026-0007 was paid');
 
     await user.click(item);

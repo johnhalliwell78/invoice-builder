@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSessionMutation } from '@/hooks/useSessionMutation';
 import {
   deleteTenantLogo,
   fetchTenantLogo,
@@ -16,7 +17,7 @@ export function useTenant() {
 
 export function useUpdateTenant() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (payload: TenantUpdatePayload) => updateTenant(payload),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
@@ -33,7 +34,7 @@ export function useTenantLogo(enabled: boolean) {
 
 export function useUploadLogo() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (file: File) => uploadTenantLogo(file),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
@@ -41,7 +42,7 @@ export function useUploadLogo() {
 
 export function useDeleteLogo() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: deleteTenantLogo,
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });

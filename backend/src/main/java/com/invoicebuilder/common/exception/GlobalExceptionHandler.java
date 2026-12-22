@@ -13,6 +13,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -28,7 +29,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AppException.class)
     public ResponseEntity<ProblemDetail> handleAppException(AppException ex, HttpServletRequest request) {
         ErrorCode code = ex.errorCode();
-        log.debug("AppException at {}: {} — {}", request.getRequestURI(), code.code(), ex.getMessage());
+        log.debug("Application error on {} ({})", request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE),
+                code.code());
         return build(code, ex.getMessage(), ex.details(), request);
     }
 
@@ -77,7 +79,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ProblemDetail> handleUnexpected(Exception ex, HttpServletRequest request) {
-        log.error("Unhandled exception at {}", request.getRequestURI(), ex);
+        // Use the route template. Public URLs and exception text may contain a recipient token.
+        var route = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        if (request.getRequestURI().startsWith(request.getContextPath() + "/api/v1/public/")) {
+            log.error("Unhandled public request on {} ({})", route, ex.getClass().getSimpleName());
+        } else {
+            log.error("Unhandled exception on {}", route, ex);
+        }
         return build(ErrorCode.INTERNAL_ERROR, "An unexpected error occurred", List.of(), request);
     }
 

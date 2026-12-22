@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSessionMutation } from '@/hooks/useSessionMutation';
 import { useTranslation } from 'react-i18next';
-import { isAxiosError } from 'axios';
+import { toastApiError } from '@/lib/toastApiError';
 import { toast } from 'sonner';
 import { Trash2, Webhook } from 'lucide-react';
 
@@ -16,7 +17,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import type { ProblemDetail } from '@/types/api';
 
 const KEY = ['webhooks'] as const;
 const EVENTS: WebhookEventType[] = [
@@ -36,7 +36,7 @@ export function WebhooksCard() {
 
   const endpoints = useQuery({ queryKey: KEY, queryFn: listWebhooks });
 
-  const create = useMutation({
+  const create = useSessionMutation({
     mutationFn: () => createWebhook({ url, eventTypes: selected }),
     onSuccess: (created) => {
       setFreshSecret(created.secret);
@@ -46,7 +46,7 @@ export function WebhooksCard() {
     onError: errorToast,
   });
 
-  const remove = useMutation({
+  const remove = useSessionMutation({
     mutationFn: (id: string) => deleteWebhook(id),
     onSuccess: () => {
       toast.success(t('webhooks.deleted'));
@@ -56,8 +56,7 @@ export function WebhooksCard() {
   });
 
   function errorToast(err: unknown) {
-    const detail = isAxiosError<ProblemDetail>(err) ? err.response?.data?.detail : undefined;
-    toast.error(detail ?? t('auth.errors.default'));
+    toastApiError(err, t('auth.errors.default'));
   }
 
   function toggleEvent(event: WebhookEventType) {

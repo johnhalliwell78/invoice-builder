@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isAxiosError } from 'axios';
+import { toastApiError } from '@/lib/toastApiError';
 import { toast } from 'sonner';
 import { Pause, Play, Trash2 } from 'lucide-react';
 
@@ -9,7 +9,6 @@ import type { RecurringInvoice } from '@/api/recurring';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/PageHeader';
 import { formatDate } from '@/lib/format';
-import type { ProblemDetail } from '@/types/api';
 
 export default function RecurringPage() {
   const { t, i18n } = useTranslation();
@@ -24,8 +23,7 @@ export default function RecurringPage() {
       await promise;
       toast.success(t(successKey));
     } catch (err) {
-      const detail = isAxiosError<ProblemDetail>(err) ? err.response?.data?.detail : undefined;
-      toast.error(detail ?? t('auth.errors.default'));
+      toastApiError(err, t('auth.errors.default'));
     }
   }
 

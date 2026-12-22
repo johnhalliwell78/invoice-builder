@@ -1,4 +1,5 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSessionMutation } from '@/hooks/useSessionMutation';
 import {
   createProduct,
   deleteProduct,
@@ -39,7 +40,7 @@ export function useProduct(id: string | undefined) {
 
 export function useCreateProduct() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (payload: ProductPayload) => createProduct(payload),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
@@ -47,7 +48,7 @@ export function useCreateProduct() {
 
 export function useUpdateProduct(id: string) {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (payload: ProductPayload) => updateProduct(id, payload),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
@@ -55,7 +56,7 @@ export function useUpdateProduct(id: string) {
 
 export function useDeleteProduct() {
   const qc = useQueryClient();
-  return useMutation({
+  return useSessionMutation({
     mutationFn: (id: string) => deleteProduct(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });

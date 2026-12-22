@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
-import { isAxiosError } from 'axios';
+import { toastApiError } from '@/lib/toastApiError';
 import { toast } from 'sonner';
 import { Trash2, Upload } from 'lucide-react';
 
@@ -26,7 +26,6 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/PageHeader';
-import type { ProblemDetail } from '@/types/api';
 
 const DEFAULT_ACCENT = '#2563EB';
 
@@ -122,8 +121,7 @@ export default function SettingsPage() {
   }, [logo.data]);
 
   function errorToast(err: unknown) {
-    const detail = isAxiosError<ProblemDetail>(err) ? err.response?.data?.detail : undefined;
-    toast.error(detail ?? t('auth.errors.default'));
+    toastApiError(err, t('auth.errors.default'));
   }
 
   async function onSubmit(values: FormValues) {

@@ -3,13 +3,12 @@ import { immer } from 'zustand/middleware/immer';
 import type { User } from '@/types/api';
 
 interface AuthState {
+  session: number;
   accessToken: string | null;
   user: User | null;
   isInitialized: boolean;
   setAuth: (token: string, user: User) => void;
-  setAccessToken: (token: string) => void;
-  setUser: (user: User) => void;
-  clearAuth: () => void;
+  clearAuth: (options?: { loggingOut: boolean }) => void;
   markInitialized: () => void;
 }
 
@@ -19,32 +18,28 @@ interface AuthState {
  */
 export const useAuthStore = create<AuthState>()(
   immer((set) => ({
+    session: 0,
     accessToken: null,
     user: null,
     isInitialized: false,
 
     setAuth: (token, user) =>
       set((state) => {
+        if (state.user?.id !== user.id || state.user.tenantId !== user.tenantId) {
+          state.session++;
+        }
         state.accessToken = token;
         state.user = user;
         state.isInitialized = true;
       }),
 
-    setAccessToken: (token) =>
+    clearAuth: (options) =>
       set((state) => {
-        state.accessToken = token;
-      }),
-
-    setUser: (user) =>
-      set((state) => {
-        state.user = user;
-      }),
-
-    clearAuth: () =>
-      set((state) => {
+        state.session++;
         state.accessToken = null;
         state.user = null;
-        state.isInitialized = true;
+        // Keep the login form closed until the server finishes clearing the cookie.
+        state.isInitialized = !options?.loggingOut;
       }),
 
     markInitialized: () =>

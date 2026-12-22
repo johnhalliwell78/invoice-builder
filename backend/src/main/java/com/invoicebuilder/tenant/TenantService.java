@@ -40,7 +40,7 @@ public class TenantService {
         Tenant tenant = load(TenantContext.require());
         tenant.setName(request.name().trim());
         if (request.defaultCurrency() != null) {
-            tenant.setDefaultCurrency(request.defaultCurrency().toUpperCase());
+            tenant.setDefaultCurrency(request.defaultCurrency().toUpperCase(java.util.Locale.ROOT));
         }
         if (request.defaultLocale() != null) {
             tenant.setDefaultLocale(request.defaultLocale());

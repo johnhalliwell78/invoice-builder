@@ -19,18 +19,24 @@ const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
  */
 export function useNotificationSocket() {
   const token = useAuthStore((s) => s.accessToken);
+  const session = useAuthStore((s) => s.session);
   const queryClient = useQueryClient();
   const { t } = useTranslation();
 
   useEffect(() => {
     if (!token) return;
 
+    let active = true;
+    // The store updates synchronously, before React runs the old effect's cleanup.
+    const isCurrent = () => active && session === useAuthStore.getState().session;
     const client = new Client({
       webSocketFactory: () => new SockJS(`${API_URL}/ws`) as IStompSocket,
       connectHeaders: { Authorization: `Bearer ${token}` },
       reconnectDelay: 5000,
       onConnect: () => {
+        if (!isCurrent()) return;
         client.subscribe('/user/queue/notifications', (message) => {
+          if (!isCurrent()) return;
           const notification = JSON.parse(message.body) as AppNotification;
           void queryClient.invalidateQueries({ queryKey: ['notifications'] });
           toast(t(`notifications.types.${notification.type}`, {
@@ -42,7 +48,8 @@ export function useNotificationSocket() {
 
     client.activate();
     return () => {
+      active = false;
       void client.deactivate();
     };
-  }, [token, queryClient, t]);
+  }, [token, session, queryClient, t]);
 }

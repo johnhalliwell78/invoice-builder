@@ -13,7 +13,7 @@ export interface AuditEntry {
   createdAt: string;
 }
 
-export async function listEntityAudit(type: string, id: string): Promise<AuditEntry[]> {
-  const res = await api.get<ApiEnvelope<AuditEntry[]>>(`/api/v1/audit-logs/entity/${type}/${id}`);
+export async function listEntityAudit(type: string, id: string, signal?: AbortSignal): Promise<AuditEntry[]> {
+  const res = await api.get<ApiEnvelope<AuditEntry[]>>(`/api/v1/audit-logs/entity/${type}/${id}`, { signal });
   return res.data.data;
 }

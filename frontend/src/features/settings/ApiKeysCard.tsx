@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSessionMutation } from '@/hooks/useSessionMutation';
 import { useTranslation } from 'react-i18next';
-import { isAxiosError } from 'axios';
+import { toastApiError } from '@/lib/toastApiError';
 import { toast } from 'sonner';
 import { Copy, KeyRound, Trash2 } from 'lucide-react';
 
@@ -11,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatDate } from '@/lib/format';
-import type { ProblemDetail, Role } from '@/types/api';
+import type { Role } from '@/types/api';
 
 const KEY = ['api-keys'] as const;
 const ROLES: Role[] = ['ADMIN', 'MEMBER'];
@@ -26,7 +27,7 @@ export function ApiKeysCard() {
 
   const keys = useQuery({ queryKey: KEY, queryFn: listApiKeys });
 
-  const create = useMutation({
+  const create = useSessionMutation({
     mutationFn: () => createApiKey({ name, role }),
     onSuccess: (created) => {
       setFreshSecret(created.secret);
@@ -36,7 +37,7 @@ export function ApiKeysCard() {
     onError: errorToast,
   });
 
-  const revoke = useMutation({
+  const revoke = useSessionMutation({
     mutationFn: (id: string) => revokeApiKey(id),
     onSuccess: () => {
       toast.success(t('apiKeys.revoked'));
@@ -46,8 +47,7 @@ export function ApiKeysCard() {
   });
 
   function errorToast(err: unknown) {
-    const detail = isAxiosError<ProblemDetail>(err) ? err.response?.data?.detail : undefined;
-    toast.error(detail ?? t('auth.errors.default'));
+    toastApiError(err, t('auth.errors.default'));
   }
 
   function handleRevoke(key: ApiKey) {

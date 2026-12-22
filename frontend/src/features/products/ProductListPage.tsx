@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { isAxiosError } from 'axios';
+import { toastApiError } from '@/lib/toastApiError';
 import { toast } from 'sonner';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 
@@ -10,7 +10,6 @@ import type { Product } from '@/api/products';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/PageHeader';
-import type { ProblemDetail } from '@/types/api';
 
 const PAGE_SIZE = 20;
 
@@ -39,8 +38,7 @@ export default function ProductListPage() {
       await deleteProduct.mutateAsync(p.id);
       toast.success(t('products.deactivated'));
     } catch (err) {
-      const detail = isAxiosError<ProblemDetail>(err) ? err.response?.data?.detail : undefined;
-      toast.error(detail ?? t('auth.errors.default'));
+      toastApiError(err, t('auth.errors.default'));
     }
   }
 

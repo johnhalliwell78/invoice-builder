@@ -6,7 +6,8 @@ export function AnonymousRoute() {
   const isAuthenticated = useAuthStore(selectIsAuthenticated);
   const isInitialized = useAuthStore((s) => s.isInitialized);
 
-  if (isInitialized && isAuthenticated) {
+  if (!isInitialized) return null;
+  if (isAuthenticated) {
     return <Navigate to="/" replace />;
   }
   return <Outlet />;

@@ -1,4 +1,4 @@
-import { api } from './client';
+import { api, withAuthCookie } from './client';
 import type { ApiEnvelope, AuthResponse, User } from '@/types/api';
 
 export interface LoginPayload {
@@ -16,21 +16,32 @@ export interface RegisterPayload {
 }
 
 export async function login(payload: LoginPayload): Promise<AuthResponse> {
-  const res = await api.post<ApiEnvelope<AuthResponse>>('/api/v1/auth/login', payload);
+  const res = await withAuthCookie(() =>
+    api.post<ApiEnvelope<AuthResponse>>('/api/v1/auth/login', payload, { timeout: 15_000 }),
+  );
   return res.data.data;
 }
 
 export async function register(payload: RegisterPayload): Promise<AuthResponse> {
-  const res = await api.post<ApiEnvelope<AuthResponse>>('/api/v1/auth/register', payload);
+  const res = await withAuthCookie(() =>
+    api.post<ApiEnvelope<AuthResponse>>('/api/v1/auth/register', payload, { timeout: 15_000 }),
+  );
   return res.data.data;
 }
 
-export async function logout(): Promise<void> {
-  await api.post('/api/v1/auth/logout');
+export async function logout(userId: string): Promise<void> {
+  await withAuthCookie(() =>
+    api.post('/api/v1/auth/logout', {}, {
+      timeout: 10_000,
+      headers: { 'X-Session-User': userId },
+    }),
+  );
 }
 
-export async function getCurrentUser(): Promise<User> {
-  const res = await api.get<ApiEnvelope<User>>('/api/v1/auth/me');
+export async function getCurrentUser(token: string): Promise<User> {
+  const res = await api.get<ApiEnvelope<User>>('/api/v1/auth/me', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
   return res.data.data;
 }
 

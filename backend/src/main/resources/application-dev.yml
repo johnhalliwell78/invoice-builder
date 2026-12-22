@@ -9,7 +9,8 @@ logging:
   level:
     com.invoicebuilder: DEBUG
     org.hibernate.SQL: DEBUG
-    org.hibernate.orm.jdbc.bind: TRACE
+    # Invoice writes bind public tokens and recipient addresses.
+    org.hibernate.orm.jdbc.bind: "OFF"
 
 app:
   storage:

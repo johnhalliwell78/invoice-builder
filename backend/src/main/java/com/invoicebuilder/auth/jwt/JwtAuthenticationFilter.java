@@ -56,7 +56,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     authenticate(parsed, request);
                     TenantContext.set(parsed.tenantId());
                 } catch (AppException e) {
-                    log.debug("JWT validation failed at {}: {}", request.getRequestURI(), e.getMessage());
+                    log.debug("JWT validation failed ({})", e.errorCode().code());
                 }
             }
             chain.doFilter(request, response);

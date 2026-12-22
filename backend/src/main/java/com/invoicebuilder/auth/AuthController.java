@@ -21,10 +21,12 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Arrays;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -62,20 +64,27 @@ public class AuthController {
 
     @PostMapping("/refresh")
     @Operation(summary = "Rotate refresh token and issue a new access token")
-    public ResponseEntity<ApiResponse<AuthResponse>> refresh(HttpServletRequest request,
-                                                             HttpServletResponse response) {
+    public ResponseEntity<ApiResponse<AuthResponse>> refresh(
+            HttpServletRequest request, HttpServletResponse response,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestHeader(value = "X-Session-User", required = false) UUID expectedUser) {
         String refreshToken = extractRefreshCookie(request)
                 .orElseThrow(() -> new AppException(ErrorCode.REFRESH_TOKEN_INVALID, "Missing refresh cookie"));
-        AuthService.AuthResult result = authService.refresh(refreshToken);
+        AuthService.AuthResult result = authService.refresh(refreshToken, owner(principal, expectedUser));
         addRefreshCookie(response, result.refreshToken());
         return ResponseEntity.ok(ApiResponse.of(result.authResponse()));
     }
 
     @PostMapping("/logout")
     @Operation(summary = "Revoke the refresh token and clear the cookie")
-    public ResponseEntity<Void> logout(HttpServletRequest request, HttpServletResponse response) {
-        extractRefreshCookie(request).ifPresent(authService::logout);
-        clearRefreshCookie(response);
+    public ResponseEntity<Void> logout(
+            HttpServletRequest request, HttpServletResponse response,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestHeader(value = "X-Session-User", required = false) UUID expectedUser) {
+        extractRefreshCookie(request).ifPresent(token -> {
+            authService.logout(token, owner(principal, expectedUser));
+            clearRefreshCookie(response);
+        });
         return ResponseEntity.noContent().build();
     }
 
@@ -86,6 +95,16 @@ public class AuthController {
             throw new AppException(ErrorCode.AUTHENTICATION_REQUIRED, "Authentication required");
         }
         return ApiResponse.of(authService.currentUser(principal.userId()));
+    }
+
+    private static UUID owner(UserPrincipal principal, UUID expectedUser) {
+        if (principal == null) {
+            return expectedUser;
+        }
+        if (expectedUser != null && !principal.userId().equals(expectedUser)) {
+            throw new AppException(ErrorCode.REFRESH_TOKEN_INVALID, "Session changed");
+        }
+        return principal.userId();
     }
 
     // ---------- cookie helpers ----------

@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { useAuthPageActive } from './useAuthPageActive';
 
 import { register as registerApi } from '@/api/auth';
 import { useAuthStore } from '@/store/authStore';
@@ -37,6 +38,7 @@ type RegisterForm = z.infer<typeof registerSchema>;
 export default function RegisterPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const active = useAuthPageActive();
   const setAuth = useAuthStore((s) => s.setAuth);
   const errorMessage = useAuthErrorMessage();
   const [submitting, setSubmitting] = useState(false);
@@ -48,13 +50,15 @@ export default function RegisterPage() {
   } = useForm<RegisterForm>({ resolver: zodResolver(registerSchema) });
 
   async function onSubmit(values: RegisterForm) {
+    if (!active()) return;
     setSubmitting(true);
     try {
       const { accessToken, user } = await registerApi(values);
+      if (!active()) return;
       setAuth(accessToken, user);
       navigate('/', { replace: true });
     } catch (err) {
-      toast.error(errorMessage(err));
+      if (active()) toast.error(errorMessage(err));
     } finally {
       setSubmitting(false);
     }

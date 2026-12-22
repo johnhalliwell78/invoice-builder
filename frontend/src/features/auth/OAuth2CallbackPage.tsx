@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { useAuthPageActive } from './useAuthPageActive';
 
 import { getCurrentUser } from '@/api/auth';
 import { useAuthStore } from '@/store/authStore';
@@ -13,11 +14,14 @@ import { useAuthStore } from '@/store/authStore';
  */
 export default function OAuth2CallbackPage() {
   const navigate = useNavigate();
+  const active = useAuthPageActive();
   const setAuth = useAuthStore((s) => s.setAuth);
-  const clearAuth = useAuthStore((s) => s.clearAuth);
   const { t } = useTranslation();
+  const started = useRef(false);
 
   useEffect(() => {
+    if (started.current) return;
+    started.current = true;
     const fragment = window.location.hash.replace(/^#/, '');
     const params = new URLSearchParams(fragment);
     const accessToken = params.get('access_token');
@@ -28,21 +32,21 @@ export default function OAuth2CallbackPage() {
       return;
     }
 
-    // Stash the token so the request interceptor includes it on /me.
-    useAuthStore.getState().setAccessToken(accessToken);
+    // Verify the token before pairing it with a user in the shared store.
     history.replaceState(null, '', window.location.pathname);
 
-    getCurrentUser()
+    getCurrentUser(accessToken)
       .then((user) => {
+        if (!active()) return;
         setAuth(accessToken, user);
         navigate('/', { replace: true });
       })
       .catch(() => {
-        clearAuth();
+        if (!active()) return;
         toast.error(t('auth.errors.default'));
         navigate('/login', { replace: true });
       });
-  }, [navigate, setAuth, clearAuth, t]);
+  }, [active, navigate, setAuth, t]);
 
   return (
     <div className="flex min-h-screen items-center justify-center text-muted-foreground">
