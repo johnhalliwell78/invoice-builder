@@ -220,6 +220,36 @@ class DraftActionsIT extends DraftHttpBase {
     }
 
     @Test
+    void aReceiptWaitingForIssueRechecksTheSettledSource() throws Exception {
+        UUID source = target("issue-credit-note");
+        int outcome = race(
+                () -> mvc.perform(action("issue-credit-note", bearer).header(REVISION, "0"))
+                        .andReturn().getResponse().getStatus(),
+                () -> mvc.perform(post(BASE + "/" + source + "/payments").header("Authorization", bearer)
+                                .contentType(MediaType.APPLICATION_JSON).content("""
+                                        {"method":"CASH","amount":"1.00"}
+                                        """))
+                        .andExpect(jsonPath("$.code").value("INVALID_STATE_TRANSITION"))
+                        .andReturn().getResponse().getStatus(), 200);
+
+        assertThat(outcome).isEqualTo(409);
+        var note = read();
+        assertThat(note.path("status").asText()).isEqualTo("SENT");
+        assertThat(note.path("publicToken").asText("")).isEmpty();
+        assertThat(actions(id, "STATUS_CHANGE")).isOne();
+        assertThat(actions(source, "UPDATE")).isOne();
+        var settled = invoiceRepository.findByIdAndTenantId(source, tenant.getId()).orElseThrow();
+        assertThat(settled.getStatus()).isEqualTo(InvoiceStatus.PAID);
+        assertThat(settled.getAmountDue()).isEqualByComparingTo("0");
+        assertThat(settled.getAmountPaid()).isEqualByComparingTo("0");
+        assertThat(settled.getCreditedAmount()).isEqualByComparingTo("100");
+        assertThat(settled.getPaidAt()).isNull();
+        mvc.perform(get(BASE + "/" + source + "/payments").header("Authorization", bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
+        verifyNoInteractions(mail);
+    }
+
+    @Test
     void aMatchingCreditRevisionDoesNotExcuseAConcurrentPayment() throws Exception {
         var source = target("issue-credit-note");
         int outcome = race(() -> {
