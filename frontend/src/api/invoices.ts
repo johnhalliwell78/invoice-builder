@@ -48,8 +48,8 @@ function checkedDetail(data: Invoice): Invoice {
   return checked(data);
 }
 
-function draftHeaders(expected: string) {
-  return { timeout: 30_000, headers: { 'X-Draft-Revision': revision.parse(expected) } };
+function draftConfig(expected: string, beforeRetry?: () => void) {
+  return { timeout: 30_000, headers: { 'X-Draft-Revision': revision.parse(expected) }, beforeRetry };
 }
 
 function checkedReceipt<T extends Payment | Reversal>(entry: T): T {
@@ -166,14 +166,16 @@ export async function createInvoice(payload: InvoicePayload): Promise<Invoice> {
 export async function updateInvoice(
   id: string, draftRevision: string, payload: InvoicePayload, canDispatch?: () => boolean,
 ): Promise<Invoice> {
-  if (canDispatch && !canDispatch()) throw new WritePausedError();
-  const config = { ...draftHeaders(draftRevision), canDispatch };
-  const res = await api.put<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}`, payload, config);
+  const check = canDispatch && (() => {
+    if (!canDispatch()) throw new WritePausedError();
+  });
+  check?.();
+  const res = await api.put<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}`, payload, draftConfig(draftRevision, check));
   return checkedDetail(res.data.data);
 }
 
-export async function deleteInvoice(id: string, draftRevision: string): Promise<void> {
-  await api.delete(`/api/v1/invoices/${id}`, draftHeaders(draftRevision));
+export async function deleteInvoice(id: string, draftRevision: string, beforeRetry?: () => void): Promise<void> {
+  await api.delete(`/api/v1/invoices/${id}`, draftConfig(draftRevision, beforeRetry));
 }
 
 export async function duplicateInvoice(id: string): Promise<Invoice> {
@@ -181,8 +183,12 @@ export async function duplicateInvoice(id: string): Promise<Invoice> {
   return checkedDetail(res.data.data);
 }
 
-export async function sendInvoice(id: string, draftRevision: string, payload?: SendInvoicePayload): Promise<Invoice> {
-  const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/send`, payload ?? {}, draftHeaders(draftRevision));
+export async function sendInvoice(
+  id: string, draftRevision: string, payload?: SendInvoicePayload, beforeRetry?: () => void,
+): Promise<Invoice> {
+  const res = await api.post<ApiEnvelope<Invoice>>(
+    `/api/v1/invoices/${id}/send`, payload ?? {}, draftConfig(draftRevision, beforeRetry),
+  );
   return checkedDetail(res.data.data);
 }
 
@@ -239,8 +245,10 @@ export async function createCreditNote(id: string): Promise<Invoice> {
   return checkedDetail(res.data.data);
 }
 
-export async function issueCreditNote(id: string, draftRevision: string): Promise<Invoice> {
-  const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/issue-credit-note`, undefined, draftHeaders(draftRevision));
+export async function issueCreditNote(id: string, draftRevision: string, beforeRetry?: () => void): Promise<Invoice> {
+  const res = await api.post<ApiEnvelope<Invoice>>(
+    `/api/v1/invoices/${id}/issue-credit-note`, undefined, draftConfig(draftRevision, beforeRetry),
+  );
   return checkedDetail(res.data.data);
 }
 

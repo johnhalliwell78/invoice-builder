@@ -198,6 +198,7 @@ describe('SendInvoiceDialog', () => {
           recipientEmail: 'billing@widget.example',
           cc: ['a@x.io', 'b@x.io'],
         }),
+        expect.any(Function),
       ),
     );
   });

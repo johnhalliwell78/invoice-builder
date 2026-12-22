@@ -9,7 +9,7 @@ export class WritePausedError extends Error {
 }
 
 interface RetriableConfig extends InternalAxiosRequestConfig {
-  canDispatch?: () => boolean;
+  beforeRetry?: () => void;
   _retry?: boolean;
   _session?: number;
 }
@@ -120,7 +120,7 @@ api.interceptors.response.use(
     if (useAuthStore.getState().session !== session) throw new axios.CanceledError('Session changed');
     // A 401 did not commit. Permission for a new attempt can disappear
     // while this request waits for a shared refresh or another tab.
-    if (original.canDispatch && !original.canDispatch()) throw new WritePausedError();
+    original.beforeRetry?.();
     return api(original);
   },
 );

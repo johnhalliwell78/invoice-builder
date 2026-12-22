@@ -415,3 +415,50 @@ test('apply preserves €142.80 without a write and a competing description rest
     lineItems: [{ description: 'Remote description', quantity: 2, taxRate: 19, unitPrice: 60 }],
   });
 });
+
+test('leaving detail while refreshing a 401 never repeats Delete', async ({ page, request }) => {
+  const a = await fixture(request);
+  await page.goto('/login');
+  await login(page, a.email);
+  await page.goto(a.path);
+  await expect(button(page, 'Delete')).toBeEnabled();
+
+  const attempts: string[] = [];
+  const refreshing = latch();
+  const release = latch();
+  await page.route(api + a.path, async route => {
+    if (route.request().method() !== 'DELETE') return route.continue();
+    attempts.push(route.request().headers()['x-draft-revision']);
+    if (attempts.length > 1) return route.continue();
+    await route.fulfill({
+      status: 401, json: {},
+      headers: { 'Access-Control-Allow-Origin': web, 'Access-Control-Allow-Credentials': 'true' },
+    });
+  });
+  await page.route(api + '/auth/refresh', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    refreshing.release();
+    await release.promise;
+    await route.fulfill({ response });
+  });
+
+  page.once('dialog', dialog => void dialog.accept());
+  await button(page, 'Delete').click();
+  await refreshing.promise;
+  await button(page, 'Back').click();
+  const link = page.getByRole('link', { name: a.draft.invoiceNumber, exact: true });
+  await expect(link).toBeVisible();
+  const renewed = page.waitForResponse(r => r.url() === api + '/auth/refresh' && r.request().method() === 'POST');
+  release.release();
+  const refreshResponse = await renewed;
+  expect(refreshResponse.status()).toBe(200);
+  await refreshResponse.finished();
+  const read = page.waitForResponse(r => r.url() === api + a.path && r.request().method() === 'GET');
+  await link.click();
+  const detail = await read;
+  expect(attempts).toEqual(['0']);
+  expect(detail.status()).toBe(200);
+  await expect(button(page, 'Delete')).toBeEnabled();
+  expect(await a.read()).toMatchObject({ status: 'DRAFT', draftRevision: '0' });
+});

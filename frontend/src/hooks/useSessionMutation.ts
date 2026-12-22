@@ -7,7 +7,7 @@ export class OfflineDraftError extends Error {}
 
 interface Options<T, V> {
   draft?: boolean;
-  mutationFn: (variables: V) => Promise<T>;
+  mutationFn: (variables: V, assertDispatch: () => void) => Promise<T>;
   onSuccess?: (data: T) => unknown;
   onError?: (error: unknown) => void;
 }
@@ -18,10 +18,19 @@ export function useSessionMutation<T, V = void>({ mutationFn, onSuccess, onError
   // let TanStack update the owner of an in-flight mutation via new options.
   const [session] = useState(() => useAuthStore.getState().session);
   const active = useRef(true);
+  const interruptions = useRef(0);
   useLayoutEffect(() => {
     active.current = true;
-    return () => { active.current = false; };
-  }, []);
+    // Even a brief disconnect during refresh ends permission for this write.
+    // Reconnecting only permits a new, explicit command.
+    const unsubscribe = draft ? onlineManager.subscribe(online => {
+      if (!online) interruptions.current++;
+    }) : undefined;
+    return () => {
+      active.current = false;
+      unsubscribe?.();
+    };
+  }, [draft]);
 
   function assertCurrent(checkRoute = true) {
     if (draft && checkRoute && !active.current) throw new CanceledError('Editor closed');
@@ -33,10 +42,15 @@ export function useSessionMutation<T, V = void>({ mutationFn, onSuccess, onError
     // explicit decision after reconnecting, even within the same session.
     ...(draft ? { networkMode: 'always' as const, retry: false } : {}),
     mutationFn: (variables: V) => {
-      // TanStack may defer the actual call until after an identity change.
-      assertCurrent();
-      if (draft && (!onlineManager.isOnline() || !navigator.onLine)) throw new OfflineDraftError();
-      return mutationFn(variables);
+      const atDispatch = interruptions.current;
+      function assertDispatch() {
+        assertCurrent();
+        if (draft && (interruptions.current !== atDispatch || !onlineManager.isOnline() || !navigator.onLine)) {
+          throw new OfflineDraftError();
+        }
+      }
+      assertDispatch();
+      return mutationFn(variables, assertDispatch);
     },
     onSuccess: async (data) => {
       // Invalidate stale lists even if the owning editor has just closed.

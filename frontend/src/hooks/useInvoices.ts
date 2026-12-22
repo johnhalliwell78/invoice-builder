@@ -70,8 +70,11 @@ export function useUpdateInvoice(id: string, canDispatch: () => boolean) {
   const qc = useQueryClient();
   return useSessionMutation({
     draft: true,
-    mutationFn: ({ draftRevision, payload }: { draftRevision: string; payload: InvoicePayload }) =>
-      updateInvoice(id, draftRevision, payload, canDispatch),
+    mutationFn: ({ draftRevision, payload }: { draftRevision: string; payload: InvoicePayload }, assertDispatch) =>
+      updateInvoice(id, draftRevision, payload, () => {
+        assertDispatch();
+        return canDispatch();
+      }),
     // An acknowledged write stays acknowledged if a subsequent GET fails.
     onSuccess: () => { void invalidateDocuments(qc); },
   });
@@ -91,7 +94,7 @@ export function useDeleteInvoice() {
   const qc = useQueryClient();
   return useSessionMutation({
     draft: true,
-    mutationFn: ({ id, draftRevision }: DraftTarget) => deleteInvoice(id, draftRevision),
+    mutationFn: ({ id, draftRevision }: DraftTarget, assertDispatch) => deleteInvoice(id, draftRevision, assertDispatch),
     onSuccess: () => { void invalidateDocuments(qc); },
   });
 }
@@ -100,8 +103,8 @@ export function useSendInvoice() {
   const qc = useQueryClient();
   return useSessionMutation({
     draft: true,
-    mutationFn: (args: DraftTarget & { payload?: SendInvoicePayload }) =>
-      sendInvoice(args.id, args.draftRevision, args.payload),
+    mutationFn: (args: DraftTarget & { payload?: SendInvoicePayload }, assertDispatch) =>
+      sendInvoice(args.id, args.draftRevision, args.payload, assertDispatch),
     onSuccess: doc => {
       // The action committed. Stop offering the old draft immediately,
       // even if one of the subsequent reads stalls or fails.
@@ -219,7 +222,7 @@ export function useIssueCreditNote() {
   const qc = useQueryClient();
   return useSessionMutation({
     draft: true,
-    mutationFn: ({ id, draftRevision }: DraftTarget) => issueCreditNote(id, draftRevision),
+    mutationFn: ({ id, draftRevision }: DraftTarget, assertDispatch) => issueCreditNote(id, draftRevision, assertDispatch),
     onSuccess: doc => {
       // The action committed. Stop offering the old draft immediately,
       // even if one of the subsequent reads stalls or fails.
