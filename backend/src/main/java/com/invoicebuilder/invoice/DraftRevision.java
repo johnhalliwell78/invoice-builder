@@ -3,6 +3,7 @@ package com.invoicebuilder.invoice;
 import com.invoicebuilder.common.exception.AppException;
 import com.invoicebuilder.common.exception.ErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.context.MessageSource;
 
 import java.util.regex.Pattern;
 
@@ -14,7 +15,7 @@ public final class DraftRevision {
 
     private DraftRevision() {}
 
-    static long from(HttpServletRequest request) {
+    static long from(HttpServletRequest request, MessageSource messages) {
         var values = request.getHeaders(HEADER);
         if (values.hasMoreElements()) {
             String raw = values.nextElement();
@@ -26,7 +27,9 @@ public final class DraftRevision {
                 }
             }
         }
-        throw new AppException(ErrorCode.INVALID_DRAFT_REVISION, "Supply one valid " + HEADER + " header");
+        // Older browser tabs display this detail directly and cannot interpret the error code.
+        throw new AppException(ErrorCode.INVALID_DRAFT_REVISION, messages.getMessage(
+                "draft.invalidRevision", new Object[]{HEADER}, request.getLocale()));
     }
 
     static void require(Invoice locked, long expected) {

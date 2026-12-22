@@ -584,6 +584,21 @@ describe('draft editing', () => {
   });
 });
 
+it('keeps unsaved text and offers a safe reload if the version header is rejected', async () => {
+  vi.mocked(api.getInvoice).mockResolvedValue(draft());
+  vi.mocked(api.updateInvoice).mockRejectedValueOnce({
+    isAxiosError: true, response: { status: 400, data: { code: 'INVALID_DRAFT_REVISION' } },
+  });
+  const user = open('/invoices/i1/edit');
+  await user.type(await screen.findByLabelText('Notes'), 'Still mine');
+  await user.click(screen.getByRole('button', { name: 'Save draft' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/copy.*before reloading/i);
+  expect(screen.getByLabelText('Notes')).toHaveValue('Still mine');
+  expect(screen.getByRole('button', { name: 'Reload page' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+  expect(api.updateInvoice).toHaveBeenCalledOnce();
+});
+
 it('keeps the local text but blocks a background read with a malformed revision', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.mocked(api.getInvoice).mockResolvedValue(draft());

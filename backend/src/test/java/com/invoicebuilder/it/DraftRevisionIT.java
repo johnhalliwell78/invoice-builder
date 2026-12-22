@@ -2,6 +2,7 @@ package com.invoicebuilder.it;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 
@@ -78,6 +79,24 @@ class DraftRevisionIT extends DraftHttpBase {
         var price = detail.at("/lineItems/0/description").asText();
         assertThat(price).isIn("61", "62");
         assertThat(detail.at("/lineItems/0/unitPrice").decimalValue()).isEqualByComparingTo(sameTotal ? "61" : price);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "en, Copy your unsaved changes, reload",
+            "de, Sichere deine ungespeicherten Änderungen, neu lädst",
+            "fr, Copiez vos modifications, recharger"
+    })
+    void warnsOlderTabsBeforeReloading(String language, String copy, String reload) throws Exception {
+        var response = mvc.perform(put(path).header("Authorization", bearer)
+                        .header("Accept-Language", language)
+                        .contentType(MediaType.APPLICATION_JSON).content(body("Unsaved", "20")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_DRAFT_REVISION")).andReturn();
+        String detail = mapper.readTree(response.getResponse().getContentAsByteArray()).path("detail").asText();
+        assertThat(detail).containsSubsequence(copy, reload, REVISION);
+        assertThat(read().path("draftRevision").asText()).isEqualTo("0");
+        assertThat(updates()).isZero();
     }
 
     @Test

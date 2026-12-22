@@ -55,6 +55,9 @@ export function DraftStatus({ editor }: { editor: Editor }) {
         <div role="alert" className="mb-4 max-w-4xl space-y-2 rounded-md border p-3">
           {context.unconfirmed && <p>{t('draftEditor.unconfirmed')}</p>}
           <p>{t(`draftEditor.${message}`)}</p>
+          {phase === 'unavailable' && (
+            <Button variant="outline" onClick={() => window.location.reload()}>{t('draftEditor.reload')}</Button>
+          )}
           {phase === 'readFailed' && (
             <Button variant="outline" onClick={editor.retry}>{t('draftEditor.retry')}</Button>
           )}

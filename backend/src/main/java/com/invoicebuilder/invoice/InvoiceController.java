@@ -23,6 +23,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.servlet.http.HttpServletRequest;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.context.MessageSource;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -54,13 +55,16 @@ public class InvoiceController {
     private final InvoiceService invoiceService;
     private final RecurringInvoiceService recurringService;
     private final PaymentService paymentService;
+    private final MessageSource messages;
 
     public InvoiceController(InvoiceService invoiceService,
                              RecurringInvoiceService recurringService,
-                             PaymentService paymentService) {
+                             PaymentService paymentService,
+                             MessageSource messages) {
         this.invoiceService = invoiceService;
         this.recurringService = recurringService;
         this.paymentService = paymentService;
+        this.messages = messages;
     }
 
     @GetMapping
@@ -95,7 +99,7 @@ public class InvoiceController {
     @Operation(summary = "Update a draft invoice")
     public ApiResponse<InvoiceResponse> update(@PathVariable UUID id, HttpServletRequest http,
                                                @Valid @RequestBody InvoiceRequest request) {
-        return ApiResponse.of(InvoiceResponse.from(invoiceService.update(id, DraftRevision.from(http), request)));
+        return ApiResponse.of(InvoiceResponse.from(invoiceService.update(id, DraftRevision.from(http, messages), request)));
     }
 
     @DeleteMapping("/{id}")
@@ -103,7 +107,7 @@ public class InvoiceController {
             schema = @Schema(type = "string", pattern = DraftRevision.FORMAT))
     @Operation(summary = "Delete a draft invoice")
     public ResponseEntity<Void> delete(@PathVariable UUID id, HttpServletRequest http) {
-        invoiceService.delete(id, DraftRevision.from(http));
+        invoiceService.delete(id, DraftRevision.from(http, messages));
         return ResponseEntity.noContent().build();
     }
 
@@ -113,7 +117,7 @@ public class InvoiceController {
     @Operation(summary = "Send invoice (DRAFT → SENT) with optional email overrides")
     public ApiResponse<InvoiceResponse> send(@PathVariable UUID id, HttpServletRequest http,
                                              @Valid @RequestBody(required = false) SendInvoiceRequest request) {
-        return ApiResponse.of(InvoiceResponse.from(invoiceService.send(id, DraftRevision.from(http), request)));
+        return ApiResponse.of(InvoiceResponse.from(invoiceService.send(id, DraftRevision.from(http, messages), request)));
     }
 
     @PostMapping("/{id}/payments")
@@ -164,7 +168,7 @@ public class InvoiceController {
             schema = @Schema(type = "string", pattern = DraftRevision.FORMAT))
     @Operation(summary = "Issue a draft credit note, reducing the invoice's balance")
     public ApiResponse<InvoiceResponse> issueCreditNote(@PathVariable UUID id, HttpServletRequest http) {
-        return ApiResponse.of(InvoiceResponse.from(invoiceService.issueCreditNote(id, DraftRevision.from(http))));
+        return ApiResponse.of(InvoiceResponse.from(invoiceService.issueCreditNote(id, DraftRevision.from(http, messages))));
     }
 
     @PostMapping("/{id}/approve")

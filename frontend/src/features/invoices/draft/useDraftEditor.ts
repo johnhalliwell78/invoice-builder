@@ -255,6 +255,7 @@ export function useDraftEditor(
         } else actor.send({ type: 'REJECTED' });
       } else if (failure) actor.send({ type: failure });
       else if (err instanceof OfflineDraftError) actor.send({ type: 'OFFLINE' });
+      else if (response?.data?.code === 'INVALID_DRAFT_REVISION') actor.send({ type: 'UNAVAILABLE' });
       else if (response?.data?.code === 'DRAFT_REVISION_EXHAUSTED') actor.send({ type: 'EXHAUSTED' });
       else if (response?.status === 409) actor.send({ type: 'CONFLICT' });
       else if (response && response.status >= 400 && response.status < 500 && response.status !== 408) {
