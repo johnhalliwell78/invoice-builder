@@ -81,7 +81,10 @@ jobs:
         uses: gradle/actions/wrapper-validation@v4
 
       - name: Build & test
-        run: ./gradlew --no-daemon check
+        run: |
+          # Testcontainers 1.20 defaults to API 1.32, below Docker 29's minimum.
+          docker_api=$(docker version --format '{{.Server.APIVersion}}')
+          JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Dapi.version=$docker_api" ./gradlew --no-daemon check
 
       - name: Require all integration tests to run
         run: python3 scripts/check-integration-results.py
