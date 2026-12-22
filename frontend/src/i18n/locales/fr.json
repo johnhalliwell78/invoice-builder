@@ -5,6 +5,7 @@
   },
   "nav": {
     "menu": "Menu",
+    "receivables": "Créances",
     "dashboard": "Tableau de bord",
     "invoices": "Factures",
     "customers": "Clients",
@@ -15,6 +16,37 @@
     "recurring": "Récurrentes",
     "reports": "Rapports",
     "creditNotes": "Avoirs"
+  },
+  "receivables": {
+    "legacyBalance": "Vérifiez le code de devise « {{code}} ». Ces montants sont séparés du tableau. Solde {{open}}, dont {{pastDue}} en retard.",
+    "due": "Échéance",
+    "refreshed": "Dernière actualisation à {{time}} UTC",
+    "details": "Détails",
+    "showDetails": "Détails de la facture {{number}}",
+    "netCash": "Encaissements nets",
+    "openInvoice": "Ouvrir la facture",
+    "historyError": "Impossible de charger l’historique des relances.",
+    "noReminders": "Aucune relance envoyée.",
+    "perPage": "Lignes par page",
+    "unknown": "Client indisponible",
+    "late_one": "{{count}} jour de retard",
+    "late_other": "{{count}} jours de retard",
+    "groups": {
+      "ALL": "Toutes",
+      "PAST_DUE": "En retard",
+      "CURRENT": "À jour",
+      "D1_30": "1–30",
+      "D31_60": "31–60",
+      "D61_90": "61–90",
+      "D91_PLUS": "91+"
+    },
+    "refresh": "Actualiser",
+    "open": "Encours",
+    "pastDue": "En retard",
+    "current": "À échéance aujourd’hui ou plus tard",
+    "daysLate": "Jours de retard",
+    "balance": "Solde",
+    "empty": "Aucune facture impayée ne correspond à ces filtres."
   },
   "auth": {
     "login": {

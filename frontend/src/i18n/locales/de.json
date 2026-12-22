@@ -5,6 +5,7 @@
   },
   "nav": {
     "menu": "Menü",
+    "receivables": "Forderungen",
     "dashboard": "Übersicht",
     "invoices": "Rechnungen",
     "customers": "Kunden",
@@ -15,6 +16,37 @@
     "recurring": "Wiederkehrend",
     "reports": "Berichte",
     "creditNotes": "Gutschriften"
+  },
+  "receivables": {
+    "legacyBalance": "Bitte prüfen Sie den Währungscode „{{code}}“. Diese Beträge sind nicht in der Tabelle enthalten. Offen {{open}}, überfällig {{pastDue}}.",
+    "due": "Fällig",
+    "refreshed": "Zuletzt aktualisiert um {{time}} UTC",
+    "details": "Details",
+    "showDetails": "Details zu {{number}}",
+    "netCash": "Nettozahlungen",
+    "openInvoice": "Rechnung öffnen",
+    "historyError": "Der Erinnerungsverlauf konnte nicht geladen werden.",
+    "noReminders": "Keine Erinnerungen versendet.",
+    "perPage": "Zeilen pro Seite",
+    "unknown": "Kunde nicht verfügbar",
+    "late_one": "{{count}} Tag überfällig",
+    "late_other": "{{count}} Tage überfällig",
+    "groups": {
+      "ALL": "Alle",
+      "PAST_DUE": "Überfällig",
+      "CURRENT": "Aktuell",
+      "D1_30": "1–30",
+      "D31_60": "31–60",
+      "D61_90": "61–90",
+      "D91_PLUS": "91+"
+    },
+    "refresh": "Aktualisieren",
+    "open": "Offen",
+    "pastDue": "Überfällig",
+    "current": "Heute oder später fällig",
+    "daysLate": "Tage überfällig",
+    "balance": "Restbetrag",
+    "empty": "Keine offenen Rechnungen für diese Filter."
   },
   "auth": {
     "login": {

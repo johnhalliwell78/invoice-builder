@@ -5,6 +5,7 @@
   },
   "nav": {
     "menu": "Menu",
+    "receivables": "Receivables",
     "dashboard": "Dashboard",
     "invoices": "Invoices",
     "customers": "Customers",
@@ -15,6 +16,37 @@
     "recurring": "Recurring",
     "reports": "Reports",
     "creditNotes": "Credit notes"
+  },
+  "receivables": {
+    "legacyBalance": "Check the currency code “{{code}}”. These balances are separate from the table. Open {{open}}, past due {{pastDue}}.",
+    "due": "Due date",
+    "refreshed": "Last refreshed at {{time}} UTC",
+    "details": "Details",
+    "showDetails": "Details for {{number}}",
+    "netCash": "Net cash",
+    "openInvoice": "Open invoice",
+    "historyError": "Could not load reminder history.",
+    "noReminders": "No reminders sent.",
+    "perPage": "Rows per page",
+    "unknown": "Customer unavailable",
+    "late_one": "{{count}} day late",
+    "late_other": "{{count}} days late",
+    "groups": {
+      "ALL": "All",
+      "PAST_DUE": "Past due",
+      "CURRENT": "Current",
+      "D1_30": "1–30",
+      "D31_60": "31–60",
+      "D61_90": "61–90",
+      "D91_PLUS": "91+"
+    },
+    "refresh": "Refresh",
+    "open": "Open",
+    "pastDue": "Past due",
+    "current": "Due today or later",
+    "daysLate": "Days late",
+    "balance": "Balance",
+    "empty": "No open invoices match these filters."
   },
   "auth": {
     "login": {

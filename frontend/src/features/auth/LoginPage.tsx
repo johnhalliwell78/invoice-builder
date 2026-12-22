@@ -52,7 +52,9 @@ export default function LoginPage() {
       setAuth(accessToken, user);
       const from = (location.state as { from?: { pathname: string; search?: string } } | null)?.from;
       const pathname = from?.pathname ?? '/';
-      navigate(pathname, { replace: true });
+      // Receivables normalizes the bookmark before issuing a request.
+      const search = pathname === '/receivables' ? from?.search : undefined;
+      navigate({ pathname, search }, { replace: true });
     } catch (err) {
       if (active()) toast.error(errorMessage(err));
     } finally {

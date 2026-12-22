@@ -1,12 +1,18 @@
+import { z } from 'zod';
+import { aggregate } from '@/lib/receivableFormat';
 import { api } from './client';
 import type { ApiEnvelope, InvoiceStatus } from '@/types/api';
 
-export interface CurrencyTile {
-  currency: string;
-  outstanding: string;
-  overdue: string;
-  paidThisMonth: string;
-}
+const tile = z.object({
+  currency: z.string(),
+  outstanding: z.number(),
+  overdue: z.number(),
+  outstandingExact: aggregate,
+  overdueExact: aggregate,
+  paidThisMonth: z.number(),
+});
+
+export type CurrencyTile = z.infer<typeof tile>;
 
 export interface MonthAmount {
   month: string;
@@ -37,7 +43,8 @@ export interface Dashboard {
   recentInvoices: RecentInvoice[];
 }
 
-export async function getDashboard(): Promise<Dashboard> {
-  const res = await api.get<ApiEnvelope<Dashboard>>('/api/v1/dashboard');
-  return res.data.data;
+export async function getDashboard(signal?: AbortSignal): Promise<Dashboard> {
+  const res = await api.get<ApiEnvelope<Dashboard>>('/api/v1/dashboard', { signal });
+  const data = res.data.data;
+  return { ...data, tiles: z.array(tile).parse(data.tiles) };
 }

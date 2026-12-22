@@ -11,6 +11,7 @@ const LoginPage = lazy(() => import('@/features/auth/LoginPage'));
 const RegisterPage = lazy(() => import('@/features/auth/RegisterPage'));
 const OAuth2CallbackPage = lazy(() => import('@/features/auth/OAuth2CallbackPage'));
 const DashboardPage = lazy(() => import('@/features/dashboard/DashboardPage'));
+const ReceivablesPage = lazy(() => import('@/features/receivables/ReceivablesPage'));
 const CustomerListPage = lazy(() => import('@/features/customers/CustomerListPage'));
 const CustomerFormPage = lazy(() => import('@/features/customers/CustomerFormPage'));
 const ProductListPage = lazy(() => import('@/features/products/ProductListPage'));
@@ -91,6 +92,14 @@ export const router = createBrowserRouter([
             element: (
               <Suspense fallback={fallback}>
                 <DashboardPage />
+              </Suspense>
+            ),
+          },
+          {
+            path: 'receivables',
+            element: (
+              <Suspense fallback={fallback}>
+                <ReceivablesPage />
               </Suspense>
             ),
           },

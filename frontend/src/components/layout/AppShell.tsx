@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import {
   LogOut,
   Menu,
+  Wallet,
   LayoutDashboard,
   FileText,
   FileClock,
@@ -52,6 +53,7 @@ export function AppShell() {
 
   const navItems = [
     { to: '/', label: t('nav.dashboard'), icon: LayoutDashboard, end: true },
+    { to: '/receivables', label: t('nav.receivables'), icon: Wallet },
     { to: '/invoices', label: t('nav.invoices'), icon: FileText },
     { to: '/estimates', label: t('nav.estimates'), icon: FileClock },
     { to: '/credit-notes', label: t('nav.creditNotes'), icon: FileMinus },
