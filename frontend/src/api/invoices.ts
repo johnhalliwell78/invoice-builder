@@ -1,3 +1,4 @@
+import { revision } from '@/lib/draftRevision';
 import axios from 'axios';
 import { z } from 'zod';
 import { api } from './client';
@@ -30,9 +31,6 @@ const settlement = z.object({
 function checked<T extends Settlement>(data: T): T {
   return { ...data, ...settlement.parse(data) };
 }
-
-const revision = z.string().regex(/^(0|[1-9][0-9]{0,18})$/)
-  .refine(value => value.length < 19 || value <= '9223372036854775807');
 
 function checkedDetail(data: Invoice): Invoice {
   revision.parse(data.draftRevision);

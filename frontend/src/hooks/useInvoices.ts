@@ -49,7 +49,7 @@ export function useInvoiceList(params: InvoiceListParams) {
   });
 }
 
-export function useInvoice(id: string | undefined, options?: { refetchOnMount: 'always' }) {
+export function useInvoice(id: string | undefined, options?: { refetchOnMount: 'always'; retry?: false }) {
   return useQuery({
     queryKey: [...KEY, 'detail', id],
     queryFn: ({ signal }) => getInvoice(id as string, signal),
@@ -72,7 +72,8 @@ export function useUpdateInvoice(id: string) {
     draft: true,
     mutationFn: ({ draftRevision, payload }: { draftRevision: string; payload: InvoicePayload }) =>
       updateInvoice(id, draftRevision, payload),
-    onSuccess: () => invalidateDocuments(qc),
+    // An acknowledged write stays acknowledged if a subsequent GET fails.
+    onSuccess: () => { void invalidateDocuments(qc); },
   });
 }
 

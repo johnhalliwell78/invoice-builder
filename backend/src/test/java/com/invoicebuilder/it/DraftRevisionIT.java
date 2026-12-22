@@ -15,6 +15,41 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class DraftRevisionIT extends DraftHttpBase {
     @Test
+    void productSuggestionsUseOnlyTheCurrentTenantsActiveCatalog() throws Exception {
+        String products = "/api/v1/products";
+        String suggestions = products + "/suggestions";
+        String other = ownerToken(createTenant());
+        for (String name : java.util.List.of("Design", "Design archived", "Design foreign")) {
+            mvc.perform(post(products).header("Authorization", name.endsWith("foreign") ? other : bearer)
+                            .contentType(MediaType.APPLICATION_JSON).content("""
+                                    {"name":"%s","unitPrice":1,"active":%s}
+                                    """.formatted(name, !name.endsWith("archived"))))
+                    .andExpect(status().isCreated());
+        }
+        mvc.perform(post(suggestions).header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"query\":\"Design\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.length()").value(1))
+                .andExpect(jsonPath("$.data.content[0].name").value("Design"))
+                .andExpect(jsonPath("$.data.size").value(8));
+        mvc.perform(post(suggestions).header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"query\":\" \"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void aRemovedCustomerDoesNotDeleteTheDraftOrConsumeItsRevision() throws Exception {
+        mvc.perform(delete("/api/v1/customers/" + customerId).header("Authorization", bearer))
+                .andExpect(status().isNoContent());
+        mvc.perform(replace("Mine", "20", "0")).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("CUSTOMER_NOT_FOUND"));
+        assertThat(read().path("draftRevision").asText()).isEqualTo("0");
+        customerId = createCustomer(tenant, "Replacement").getId();
+        mvc.perform(replace("Mine", "20", "0")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.draftRevision").value("1"));
+    }
+
+    @Test
     void staleWriterLosesAndCannotEraseANewerPrice() throws Exception {
         mvc.perform(replace("Corrected", "60", "0")).andExpect(status().isOk());
         mvc.perform(replace("Old price", "50", "0")).andExpect(status().isConflict())

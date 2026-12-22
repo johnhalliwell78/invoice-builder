@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { api, button, fixture, login, mailpit } from './fixtures.ts';
+import { expect, test, type Page } from '@playwright/test';
+import { api, button, fixture, login, mailpit, web } from './fixtures.ts';
 
 test('two tabs: a stale note cannot roll the corrected amounts back', async ({ page, context, request }) => {
   const account = await fixture(request);
@@ -99,4 +99,256 @@ test('stale Send sends nothing, fresh confirmation sends exactly once', async ({
   await expect.poll(count).toBe(1);
   expect((await a.read()).status).toBe('SENT');
   expect(attempts).toEqual(['0', '1']);
+});
+
+type Account = Awaited<ReturnType<typeof fixture>>;
+
+async function edit(page: Page, account: Account) {
+  await page.goto('/login');
+  await login(page, account.email);
+  await page.goto(account.path + '/edit');
+  await expect(page.getByLabel('Unit price 1', { exact: true })).toBeVisible();
+  return page.locator('#invoice-notes');
+}
+
+function latch() {
+  let release!: () => void;
+  const promise = new Promise<void>(resolve => { release = resolve; });
+  return { release, promise };
+}
+
+test('a delayed acknowledgement keeps later edits, blocks double submit and warns on Back', async ({ page, request }) => {
+  const a = await fixture(request);
+  const notes = await edit(page, a);
+  const written = latch();
+  const response = latch();
+  const outdated = await a.read();
+  const oldGet = latch();
+  const oldReplied = latch();
+  const revisions: string[] = [];
+  await page.route(api + a.path, async route => {
+    if (route.request().method() === 'GET' && revisions.length === 1) {
+      const current = await route.fetch();
+      await oldGet.promise;
+      await route.fulfill({ response: current, json: { data: outdated } });
+      oldReplied.release();
+      return;
+    }
+    if (route.request().method() !== 'PUT') return route.continue();
+    revisions.push(route.request().headers()['x-draft-revision']);
+    const saved = await route.fetch();
+    written.release();
+    await response.promise;
+    await route.fulfill({ response: saved });
+  });
+  await notes.fill('First');
+  await button(page, 'Save draft').press('Enter');
+  await written.promise;
+  expect((await a.read()).draftRevision).toBe('1');
+  await notes.fill('Keep typing');
+  await page.locator('form').filter({ has: notes }).evaluate(form => {
+    if (form instanceof HTMLFormElement) form.requestSubmit();
+  });
+  expect(revisions).toEqual(['0']);
+  await button(page, 'Back').press('Enter');
+  await expect(page.getByRole('dialog')).toContainText('may still reach');
+  await page.keyboard.press('Escape');
+  response.release();
+  await expect(button(page, 'Save draft')).toBeEnabled();
+  oldGet.release();
+  await oldReplied.promise;
+  await expect(notes).toHaveValue('Keep typing');
+  await button(page, 'Cancel').press('Enter');
+  await expect(page.getByRole('dialog')).toContainText('unsaved changes');
+  await button(page, 'Keep editing').press('Enter');
+  await button(page, 'Save draft').press('Enter');
+  await expect(page).toHaveURL(web + a.path);
+  await expect(page.getByText('Keep typing')).toBeVisible();
+  expect(revisions).toEqual(['0', '1']);
+});
+
+test('a lost PUT response requires a read even when the committed note matches', async ({ page, request }) => {
+  const a = await fixture(request);
+  const notes = await edit(page, a);
+  let writes = 0;
+  let reads = 0;
+  await page.route(api + a.path, async route => {
+    if (route.request().method() === 'PUT') {
+      writes++;
+      expect((await route.fetch()).status()).toBe(200);
+      return route.abort('failed');
+    }
+    if (route.request().method() === 'GET' && ++reads === 1) return route.abort('failed');
+    await route.continue();
+  });
+  await notes.fill('Did the save arrive?');
+  await button(page, 'Save draft').press('Enter');
+  await expect(page.getByRole('alert')).toContainText('unconfirmed');
+  await expect(button(page, 'Save draft')).toBeDisabled();
+  await expect(notes).toHaveValue('Did the save arrive?');
+  await button(page, 'Retry read').click();
+  await button(page, 'Discard my edits and reload').click();
+  await expect(notes).toHaveValue('Did the save arrive?');
+  expect([writes, reads]).toEqual([1, 2]);
+  expect((await a.read()).draftRevision).toBe('1');
+});
+
+test('a retired editor cannot follow its late PUT into a new account', async ({ page, request }) => {
+  const a = await fixture(request);
+  const b = await fixture(request);
+  const notes = await edit(page, a);
+  const accepted = latch();
+  const response = latch();
+  const finished = latch();
+  let attempts = 0;
+  await page.route(api + a.path, async route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    attempts++;
+    const saved = await route.fetch();
+    accepted.release();
+    await response.promise;
+    await route.fulfill({ response: saved });
+    finished.release();
+  });
+  await notes.fill('Only account A can see this');
+  await button(page, 'Save draft').click();
+  await accepted.promise;
+  await button(page, 'Sign out').click();
+  await expect(page).toHaveURL(/\/login$/);
+  await login(page, b.email);
+  await page.getByRole('link', { name: 'Customers', exact: true }).click();
+  await expect(page.getByText(b.customer)).toBeVisible();
+  response.release();
+  await finished.promise;
+  await expect(page.getByText('Invoice updated.', { exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Invoices', exact: true }).click();
+  await expect(page.getByText(b.customer)).toBeVisible();
+  await expect(page.getByText(a.customer)).toHaveCount(0);
+  expect(attempts).toBe(1);
+  expect((await a.read()).draftRevision).toBe('1');
+  expect((await b.read()).draftRevision).toBe('0');
+});
+
+test('an expired editor cannot reuse the second tab’s account for a pending PUT', async ({ context, page, request }) => {
+  const a = await fixture(request);
+  const b = await fixture(request);
+  const second = await context.newPage();
+  await second.goto('/login');
+  await expect(second.getByLabel('Password', { exact: true })).toBeVisible();
+  const notes = await edit(page, a);
+  const waiting = latch();
+  const reply = latch();
+  let attempts = 0;
+  await page.route(api + a.path, async route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    attempts++;
+    waiting.release();
+    await reply.promise;
+    await route.fulfill({
+      status: 401, json: {},
+      headers: { 'Access-Control-Allow-Origin': web, 'Access-Control-Allow-Credentials': 'true' },
+    });
+  });
+  await notes.fill('Retire account A');
+  await button(page, 'Save draft').click();
+  await waiting.promise;
+  await login(second, b.email);
+  reply.release();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(notes).toHaveCount(0);
+  expect(attempts).toBe(1);
+  expect((await a.read()).draftRevision).toBe('0');
+  expect((await b.read()).draftRevision).toBe('0');
+});
+
+test('catalog suggestions keep line descriptions out of request URLs', async ({ page, request }) => {
+  const a = await fixture(request);
+  const text = 'SyntheticPrivateLine9281';
+  await a.post('/products', { name: text + ' catalog', unitPrice: '72.00', taxRate: '10' });
+  await edit(page, a);
+  let leaked = false;
+  let searches = 0;
+  page.on('request', req => {
+    if (decodeURIComponent(req.url()).includes(text)) leaked = true;
+    if (req.method() === 'POST' && req.url() === api + '/products/suggestions') searches++;
+  });
+  const field = page.getByRole('combobox', { name: 'Description 1' });
+  await field.fill(text);
+  await expect(page.getByRole('option', { name: new RegExp(text) })).toBeVisible();
+  await field.press('ArrowDown');
+  await field.press('Enter');
+  await expect(field).toHaveValue(text + ' catalog');
+  await expect(page.getByLabel('Unit price 1', { exact: true })).toHaveValue(/^72(?:\.00?)?$/);
+  expect(leaked).toBe(false);
+  expect(searches).toBe(1);
+});
+
+test('a deleted customer keeps the text and version until another customer is selected', async ({ page, request }) => {
+  const a = await fixture(request);
+  const replacement = await a.post<{ id: string }>('/customers', { name: 'Replacement client' });
+  const notes = await edit(page, a);
+  await notes.fill('Preserve this note');
+  expect((await request.delete(api + '/customers/' + a.customerId, { headers: a.headers })).status()).toBe(204);
+  await button(page, 'Save draft').click();
+  await expect(page.getByRole('alert')).toContainText('another customer');
+  await expect(notes).toHaveValue('Preserve this note');
+  await expect(button(page, 'Save draft')).toBeDisabled();
+  await notes.fill('Preserve this note too');
+  await expect(button(page, 'Save draft')).toBeDisabled();
+  await page.locator('#invoice-customer').fill('Replacement');
+  await page.getByRole('option', { name: /Replacement client/ }).click();
+  await button(page, 'Save draft').click();
+  await expect(page).toHaveURL(web + a.path);
+  expect(await a.read()).toMatchObject({
+    draftRevision: '1', customerId: replacement.id, notes: 'Preserve this note too',
+  });
+});
+
+test('explicitly leaving an in-flight save retires its navigation and toast', async ({ page, request }) => {
+  const a = await fixture(request);
+  const notes = await edit(page, a);
+  const waiting = latch();
+  const proceed = latch();
+  const finished = latch();
+  await page.route(api + a.path, async route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    const saved = await route.fetch();
+    waiting.release();
+    await proceed.promise;
+    await route.fulfill({ response: saved });
+    finished.release();
+  });
+  await notes.fill('Leaving while the reply is in transit');
+  await button(page, 'Save draft').click();
+  await waiting.promise;
+  await button(page, 'Back').click();
+  await button(page, 'Leave and check later').press('Enter');
+  await expect(page).toHaveURL(web + '/invoices');
+  proceed.release();
+  await finished.promise;
+  await expect(page.getByText(a.customer)).toBeVisible();
+  await expect(page.getByText('Invoice updated.', { exact: true })).toHaveCount(0);
+  await expect(page).toHaveURL(web + '/invoices');
+  expect((await a.read()).draftRevision).toBe('1');
+});
+
+test('an offline save never becomes an automatic PUT after reconnect', async ({ context, page, request }) => {
+  const a = await fixture(request);
+  const notes = await edit(page, a);
+  let writes = 0;
+  page.on('request', r => { if (r.url() === api + a.path && r.method() === 'PUT') writes++; });
+  await notes.fill('Offline');
+  await context.setOffline(true);
+  try {
+    await button(page, 'Save draft').click();
+    await expect(page.getByRole('alert')).toContainText('offline');
+  } finally {
+    await context.setOffline(false);
+  }
+  await button(page, 'Back').click();
+  await button(page, 'Leave without saving').click();
+  await expect(page).toHaveURL(web + '/invoices');
+  await expect(page.getByText(a.customer)).toBeVisible();
+  expect(writes).toBe(0);
+  expect((await a.read()).draftRevision).toBe('0');
 });

@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryRouter, RouterProvider, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/i18n';
+import { draft } from '@/test/drafts';
 import * as api from '@/api/invoices';
 import type { Invoice } from '@/types/api';
 import InvoiceDetailPage from './InvoiceDetailPage';
@@ -23,7 +24,7 @@ vi.mock('@/api/invoices', async (original) => ({
   recordPayment: vi.fn(),
 }));
 vi.mock('@/api/audit', () => ({ listEntityAudit: () => Promise.resolve([]) }));
-vi.mock('@/api/products', () => ({ listProducts: () => Promise.resolve({ content: [] }) }));
+vi.mock('@/api/products', () => ({ suggestProducts: () => Promise.resolve({ content: [] }) }));
 vi.mock('@/api/customers', () => ({ getCustomer: (id: string) => Promise.resolve({ name: id.endsWith('002') ? 'Other client' : 'Client' }) }));
 vi.mock('@/api/tenant', () => ({ getTenant: () => Promise.resolve({ defaultCurrency: 'EUR', defaultTemplate: 'modern' }) }));
 
@@ -64,9 +65,9 @@ const credit: Invoice = {
 };
 
 function open(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
+  const router = createMemoryRouter([{
+    path: '*',
+    element: (
         <Routes>
           <Route path="/invoices" element={<InvoiceListPage />} />
           <Route path="/invoices/:id/edit" element={<InvoiceFormPage />} />
@@ -75,13 +76,21 @@ function open(path: string, client = new QueryClient({ defaultOptions: { queries
           <Route path="/credit-notes/:id" element={<InvoiceDetailPage />} />
           <Route path="/credit-notes/:id/edit" element={<InvoiceFormPage docType="CREDIT_NOTE" />} />
         </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+    ),
+  }], { initialEntries: [path] });
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
   return userEvent.setup();
 }
 
+// React Router builds a Node Request with a jsdom signal. Retain that signal
+// on the request, outside undici's realm-specific constructor check.
 beforeEach(() => {
+  vi.stubGlobal('Request', class extends Request {
+    constructor(input: RequestInfo | URL, init?: RequestInit) {
+      super(input, { ...init, signal: undefined });
+      if (init?.signal) Object.defineProperty(this, 'signal', { value: init.signal });
+    }
+  });
   vi.clearAllMocks();
   vi.mocked(api.getInvoice).mockResolvedValue(invoice);
   vi.mocked(api.listPayments).mockResolvedValue([]);
@@ -89,6 +98,8 @@ beforeEach(() => {
   vi.mocked(api.listReminders).mockResolvedValue([]);
   vi.mocked(api.previewTotals).mockResolvedValue(invoice);
 });
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('invoice settlement', () => {
   it('refreshes receipts, audit, dashboard and report data when a payment is recorded', async () => {
@@ -171,11 +182,8 @@ describe('invoice settlement', () => {
       await new Promise(resolve => window.setTimeout(resolve, 1));
     });
     expect(screen.getByLabelText('Unit price 1')).toHaveValue('28.50');
-    vi.mocked(api.updateInvoice).mockRejectedValueOnce({
-      isAxiosError: true, response: { status: 409, data: { code: 'DRAFT_REVISION_CONFLICT' } },
-    });
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
-    expect(api.updateInvoice).toHaveBeenCalledWith('c1', '0', expect.anything());
+    expect(api.updateInvoice).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Unit price 1')).toHaveValue('28.50');
     expect(await screen.findByRole('alert')).toHaveTextContent(/draft has changed/i);
   });
@@ -207,7 +215,7 @@ describe('invoice settlement', () => {
 
   it('restricts a linked draft to Issue and scoped editing', async () => {
     vi.mocked(api.getInvoice).mockResolvedValue(credit);
-    vi.mocked(api.updateInvoice).mockResolvedValue(credit);
+    vi.mocked(api.updateInvoice).mockResolvedValue({ ...credit, draftRevision: '1' });
     const user = open('/credit-notes/c1');
     await screen.findByRole('button', { name: 'Issue credit note' });
     expect(screen.queryByRole('button', { name: /Send|Duplicate/ })).not.toBeInTheDocument();
@@ -298,7 +306,7 @@ it('uses refreshed draft prices while the form is still pristine', async () => {
 
 it('does not post a unit price with more precision than the draft API allows', async () => {
   vi.mocked(api.getInvoice).mockResolvedValue(credit);
-  vi.mocked(api.updateInvoice).mockResolvedValue(credit);
+  vi.mocked(api.updateInvoice).mockResolvedValue({ ...credit, draftRevision: '1' });
   const user = open('/credit-notes/c1/edit');
   const price = await screen.findByDisplayValue('100.00');
   await user.clear(price);
@@ -381,7 +389,7 @@ it('keeps focus when a typed quantity passes through the original value', async 
 
 it('preserves signed prices and fractional quantities for the server calculation', async () => {
   vi.mocked(api.getInvoice).mockResolvedValue(credit);
-  vi.mocked(api.updateInvoice).mockResolvedValue(credit);
+  vi.mocked(api.updateInvoice).mockResolvedValue({ ...credit, draftRevision: '1' });
   const user = open('/credit-notes/c1/edit');
   const price = await screen.findByDisplayValue('100.00');
   await user.clear(price);
@@ -459,4 +467,150 @@ it('disables further writes on revision exhaustion', async () => {
   await user.click(screen.getByRole('button', { name: 'Save draft' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(/version limit/i);
   expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+});
+
+describe('draft editing', () => {
+  const save = () => screen.getByRole('button', { name: 'Save draft' });
+  const notes = () => screen.getByLabelText('Notes');
+  const key = ['invoices', 'detail', 'i1'];
+  async function edit(client?: QueryClient) {
+    vi.mocked(api.getInvoice).mockResolvedValue(draft());
+    const user = open('/invoices/i1/edit', client);
+    await screen.findByDisplayValue('Design');
+    await user.type(notes(), 'First');
+    return user;
+  }
+
+  it('keeps edits made while saving and submits the next immutable body only once', async () => {
+    const user = await edit();
+    let done!: (saved: Invoice) => void;
+    vi.mocked(api.updateInvoice).mockImplementationOnce(() => new Promise(resolve => { done = resolve; }));
+    await user.dblClick(save());
+    await waitFor(() => expect(api.updateInvoice).toHaveBeenCalledTimes(1));
+    await user.type(notes(), ' plus new typing');
+    expect(api.updateInvoice).toHaveBeenCalledWith('i1', '0', expect.objectContaining({ notes: 'First' }));
+    act(() => { done(draft('1', { notes: 'First' })); });
+    await waitFor(() => expect(save()).toBeEnabled());
+    expect(notes()).toHaveValue('First plus new typing');
+    vi.mocked(api.updateInvoice).mockResolvedValueOnce(draft('2', { notes: 'First plus new typing' }));
+    await user.click(save());
+    await waitFor(() => expect(api.updateInvoice).toHaveBeenLastCalledWith(
+      'i1', '1', expect.objectContaining({ notes: 'First plus new typing' }),
+    ));
+    expect(api.updateInvoice).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects an edit that changes during asynchronous validation', async () => {
+    await edit();
+    const form = save().closest('form')!;
+    await act(async () => {
+      fireEvent.submit(form);
+      fireEvent.change(notes(), { target: { value: 'Later' } });
+      await Promise.resolve();
+    });
+    expect(api.updateInvoice).not.toHaveBeenCalled();
+    expect(notes()).toHaveValue('Later');
+    expect(save()).toBeEnabled();
+  });
+
+  it('remembers the original revision until fresh data is explicitly accepted after a lost response', async () => {
+    const user = await edit();
+    vi.mocked(api.updateInvoice).mockRejectedValueOnce(new Error('Network'));
+    vi.mocked(api.getInvoice).mockRejectedValueOnce(new Error('No network'));
+    await user.click(save());
+    expect(await screen.findByRole('alert')).toHaveTextContent(/unconfirmed/i);
+    expect(save()).toBeDisabled();
+    expect(notes()).toHaveValue('First');
+    vi.mocked(api.getInvoice).mockResolvedValue(draft('1', { notes: 'First' }));
+    await user.click(await screen.findByRole('button', { name: 'Retry read' }));
+    await user.click(await screen.findByRole('button', { name: 'Discard my edits and reload' }));
+    expect(notes()).toHaveValue('First');
+    expect(api.updateInvoice).toHaveBeenCalledTimes(1);
+    await user.type(notes(), ' now');
+    vi.mocked(api.updateInvoice).mockResolvedValueOnce(draft('2', { notes: 'First now' }));
+    await user.click(save());
+    await waitFor(() => expect(api.updateInvoice).toHaveBeenLastCalledWith(
+      'i1', '1', expect.objectContaining({ notes: 'First now' }),
+    ));
+  });
+
+  it('refuses a repeated invalid request until the operator actually edits the form', async () => {
+    const user = await edit();
+    vi.mocked(api.updateInvoice).mockRejectedValueOnce({ isAxiosError: true, response: { status: 400 } });
+    await user.click(save());
+    expect(await screen.findByRole('alert')).toHaveTextContent(/check/i);
+    expect(save()).toBeDisabled();
+    await user.type(notes(), ' change');
+    expect(save()).toBeEnabled();
+  });
+
+  it('applies only a newer, clean snapshot and never resurrects a closed draft', async () => {
+    const client = new QueryClient();
+    vi.mocked(api.getInvoice).mockResolvedValue(draft('2'));
+    const user = open('/invoices/i1/edit', client);
+    await screen.findByDisplayValue('Design');
+    async function observe(doc: Invoice) {
+      await act(async () => {
+        client.setQueryData(key, doc);
+        await new Promise(resolve => setTimeout(resolve, 5));
+      });
+    }
+    await observe(draft('3', { notes: 'New' }));
+    await observe(draft('2', { notes: 'Old' }));
+    expect(notes()).toHaveValue('New');
+    await user.type(notes(), ' and mine');
+    await observe(draft('3', { status: 'SENT' }));
+    await observe(draft('3', { notes: 'New' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no longer editable/i);
+    expect(notes()).toHaveValue('New and mine');
+    expect(save()).toBeDisabled();
+  });
+
+  it('requires confirmation to leave via a route and clears the unload guard after discard', async () => {
+    const user = await edit();
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent(/leave/i);
+    await user.keyboard('{Escape}');
+    expect(notes()).toHaveValue('First');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    vi.mocked(api.listInvoices).mockResolvedValue({ content: [] } as never);
+    await user.click(await screen.findByRole('button', { name: 'Leave without saving' }));
+    await waitFor(() => expect(screen.queryByLabelText('Notes')).toBeNull());
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+    expect(api.updateInvoice).not.toHaveBeenCalled();
+  });
+});
+
+it('keeps the local text but blocks a background read with a malformed revision', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.mocked(api.getInvoice).mockResolvedValue(draft());
+  const user = open('/invoices/i1/edit', client);
+  await user.type(await screen.findByLabelText('Notes'), 'Mine');
+  const { revision } = await import('@/lib/draftRevision');
+  vi.mocked(api.getInvoice).mockRejectedValueOnce(revision.safeParse('01').error);
+  await act(async () => { await client.refetchQueries({ queryKey: ['invoices', 'detail', 'i1'] }); });
+  expect(await screen.findByRole('alert')).toHaveTextContent(/could not be verified/i);
+  expect(screen.getByLabelText('Notes')).toHaveValue('Mine');
+  expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+  expect(api.updateInvoice).not.toHaveBeenCalled();
+});
+
+it('explains a closed document when arriving directly at its edit URL', async () => {
+  open('/invoices/i1/edit');
+  expect(await screen.findByRole('alert')).toHaveTextContent(/no longer editable/i);
+  expect(api.updateInvoice).not.toHaveBeenCalled();
+});
+
+it.each(['Notes', 'Payment terms'])('identifies the 4000-character limit in %s', async label => {
+  vi.mocked(api.getInvoice).mockResolvedValue(draft());
+  const user = open('/invoices/i1/edit');
+  const field = await screen.findByLabelText(label);
+  fireEvent.change(field, { target: { value: 'x'.repeat(4001) } });
+  await user.click(screen.getByRole('button', { name: 'Save draft' }));
+  expect(field).toHaveAttribute('aria-invalid', 'true');
+  expect(field).toHaveAccessibleDescription(/4000/);
+  expect(api.updateInvoice).not.toHaveBeenCalled();
 });

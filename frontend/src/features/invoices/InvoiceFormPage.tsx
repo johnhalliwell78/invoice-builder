@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { isAxiosError } from 'axios';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useFieldArray, useForm, useWatch, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
+import { amounts, payloadFor, previewSchema, schema, type FormValues } from './draft/values';
+import { useDraftEditor } from './draft/useDraftEditor';
+import { DraftStatus } from './draft/DraftStatus';
 import { useTranslation } from 'react-i18next';
 import { toastApiError } from '@/lib/toastApiError';
 import { toast } from 'sonner';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 
-import { useCreateInvoice, useInvoice, useUpdateInvoice } from '@/hooks/useInvoices';
+import { useCreateInvoice } from '@/hooks/useInvoices';
 import { useCustomer } from '@/hooks/useCustomers';
 import { CustomerCombobox } from '@/components/CustomerCombobox';
 import { useTenant } from '@/hooks/useTenant';
-import { previewTotals, type InvoicePayload } from '@/api/invoices';
-import type { ProblemDetail } from '@/types/api';
+import { previewTotals } from '@/api/invoices';
 import type { Product } from '@/api/products';
 import { ProductAutocompleteInput } from './ProductAutocompleteInput';
 import { Button } from '@/components/ui/button';
@@ -28,48 +28,6 @@ import type { DocType } from '@/types/api';
 
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD', 'SEK', 'NZD', 'SGD', 'CNY', 'INR'];
 
-// Match InvoiceRequest and LineItemRequest. Preserve decimal text all the
-// way to the server, including signed unit prices for adjustments.
-const unitPrice = z.string().regex(/^-?(?:\d{1,13}(?:\.\d{0,2})?|\.\d{1,2})$/);
-const quantity = z.string().regex(/^(?:\d{1,7}(?:\.\d{0,3})?|\.\d{1,3})$/)
-  .refine(s => Number(s) > 0);
-const percentage = z.string().regex(/^(?:\d{1,3}(?:\.\d{0,2})?|\.\d{1,2})$/)
-  .refine(s => Number(s) <= 100).or(z.literal('')).optional();
-
-const schema = z.object({
-  // Keep preview and submit on the same schema.
-  customerId: z.string().uuid(),
-  currency: z.string().length(3),
-  template: z.enum(['classic', 'modern']),
-  issueDate: z.string().min(1),
-  dueDate: z.string().min(1),
-  discountAmount: unitPrice.refine(s => Number(s) >= 0).or(z.literal('')).optional(),
-  notes: z.string().max(4000).optional(),
-  terms: z.string().max(4000).optional(),
-  lineItems: z
-    .array(
-      z.object({
-        description: z.string().trim().min(1).max(500),
-        quantity,
-        unitPrice,
-        taxRate: percentage,
-        discountPercent: percentage,
-      }),
-    )
-    .min(1, 'Add at least one line item'),
-});
-type FormValues = z.infer<typeof schema>;
-const previewSchema = schema.pick({ lineItems: true, discountAmount: true });
-
-function amounts(values: Pick<FormValues, 'lineItems' | 'discountAmount'>) {
-  return {
-    discountAmount: values.discountAmount || '0',
-    lineItems: values.lineItems.map((li) => ({
-      ...li, taxRate: li.taxRate || '0', discountPercent: li.discountPercent || '0',
-    })),
-  };
-}
-
 const blankLine = () => ({
   description: '',
   quantity: '1',
@@ -80,7 +38,7 @@ const blankLine = () => ({
 
 export default function InvoiceFormPage({ docType = 'INVOICE' }: { docType?: DocType }) {
   const { id } = useParams<{ id: string }>();
-  return <InvoiceForm key={id ?? docType} id={id} docType={docType} />;
+  return <InvoiceForm key={docType + id} id={id} docType={docType} />;
 }
 
 function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
@@ -90,27 +48,16 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
   const isEdit = !!id && id !== 'new';
   const invoiceId = isEdit ? id : undefined;
 
-  const { data: existing, isPending: loadingInvoice } = useInvoice(invoiceId);
-  const type = existing?.docType ?? docType;
-  const isEstimate = type === 'ESTIMATE';
-  const isCredit = type === 'CREDIT_NOTE';
+  const isEstimate = docType === 'ESTIMATE';
+  const isCredit = docType === 'CREDIT_NOTE';
   const base = isEstimate ? '/estimates' : isCredit ? '/credit-notes' : '/invoices';
   const [pickedCustomer, setPickedCustomer] = useState<{ id: string; name: string } | null>(null);
   const create = useCreateInvoice();
-  const update = useUpdateInvoice(invoiceId ?? '');
 
   const today = todayIso();
   const defaultCurrency = tenant?.defaultCurrency ?? 'USD';
   const defaultTemplate = tenant?.defaultTemplate === 'modern' ? 'modern' : 'classic';
-  const {
-    register,
-    handleSubmit,
-    control,
-    reset,
-    setValue,
-    getValues,
-    formState: { errors, isDirty, isSubmitting },
-  } = useForm<FormValues>({
+  const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
       customerId: '',
@@ -125,9 +72,23 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
     },
   });
 
+  const {
+    register,
+    handleSubmit,
+    control,
+    reset,
+    setValue,
+    getValues,
+    formState: { errors, isDirty, isSubmitting },
+  } = form;
+  const editor = useDraftEditor(invoiceId, docType, form, saved => {
+    toast.success(t(isCredit ? 'creditNotes.updated' : isEstimate ? 'estimates.updated' : 'invoices.updated'));
+    navigate(`${base}/${saved.id}`);
+  });
+  const existing = editor.context.base;
   const { fields, append, remove } = useFieldArray({ control, name: 'lineItems' });
   const customerIdValue = useWatch({ control, name: 'customerId' });
-  const existingCustomer = useCustomer(customerIdValue || undefined);
+  const existingCustomer = useCustomer(editor.phase === 'retired' ? undefined : customerIdValue || undefined);
   const currency = useWatch({ control, name: 'currency' });
   const currencies = CURRENCIES.includes(currency) ? CURRENCIES : [currency, ...CURRENCIES];
 
@@ -140,80 +101,40 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
     setValue(`lineItems.${index}.taxRate`, String(product.taxRate), { shouldDirty: true });
   }
 
-  // Only a new source can refresh a pristine form. A field can momentarily
-  // return to its initial value mid-keystroke. Resetting then loses focus.
-  const baseRevision = useRef<string | undefined>(undefined);
-  const [conflict, setConflict] = useState<'changed' | 'exhausted' | null>(null);
-  const seen = useRef<typeof existing | string>(undefined);
+  const seen = useRef<string | undefined>(undefined);
   useEffect(() => {
-    const source = isEdit ? existing : loadingTenant ? undefined : `${defaultCurrency}:${defaultTemplate}`;
-    if (!source || seen.current === source) return;
+    if (isEdit || loadingTenant) return;
+    const source = `${defaultCurrency}:${defaultTemplate}`;
+    if (seen.current === source) return;
     seen.current = source;
-    if (isDirty) return;
-    if (!isEdit) {
-      reset({ ...getValues(), currency: defaultCurrency, template: defaultTemplate });
-    } else if (existing) {
-      baseRevision.current = existing.draftRevision;
-      reset({
-        customerId: existing.customerId,
-        currency: existing.currency,
-        template: existing.template === 'modern' ? 'modern' : 'classic',
-        issueDate: existing.issueDate,
-        dueDate: existing.dueDate,
-        discountAmount: String(existing.discountAmount ?? 0),
-        notes: existing.notes ?? '',
-        terms: existing.terms ?? '',
-        lineItems: existing.lineItems.map((li) => ({
-          description: li.description,
-          quantity: String(li.quantity ?? 0),
-          unitPrice: String(li.unitPrice ?? 0),
-          taxRate: String(li.taxRate ?? 0),
-          discountPercent: String(li.discountPercent ?? 0),
-        })),
-      });
-    }
-  }, [existing, reset, getValues, isEdit, isDirty, loadingTenant, defaultCurrency, defaultTemplate]);
+    if (!isDirty) reset({ ...getValues(), currency: defaultCurrency, template: defaultTemplate });
+  }, [reset, getValues, isEdit, isDirty, loadingTenant, defaultCurrency, defaultTemplate]);
 
-  async function onSubmit(values: FormValues) {
-    const payload: InvoicePayload = {
-      customerId: isCredit && existing ? existing.customerId : values.customerId,
-      currency: isCredit && existing ? existing.currency : values.currency,
-      template: values.template,
-      issueDate: values.issueDate,
-      dueDate: values.dueDate,
-      ...amounts(values),
-      notes: values.notes || undefined,
-      terms: values.terms || undefined,
-      docType: type,
-    };
-
-    if (conflict || (isEdit && !baseRevision.current)) return;
+  async function onCreate(values: FormValues) {
     try {
-      const saved = isEdit && invoiceId
-        ? await update.mutateAsync({ draftRevision: baseRevision.current!, payload })
-        : await create.mutateAsync(payload);
-      toast.success(
-        isEdit
-          ? t(isCredit ? 'creditNotes.updated' : isEstimate ? 'estimates.updated' : 'invoices.updated')
-          : t(isEstimate ? 'estimates.createdToast' : 'invoices.created'),
-      );
+      const saved = await create.mutateAsync(payloadFor(values, docType));
+      toast.success(t(isEstimate ? 'estimates.createdToast' : 'invoices.created'));
       navigate(`${base}/${saved.id}`);
     } catch (err) {
-      const code = isAxiosError<ProblemDetail>(err) ? err.response?.data?.code : undefined;
-      if (code === 'DRAFT_REVISION_CONFLICT' || code === 'DRAFT_REVISION_EXHAUSTED') {
-        setConflict(code === 'DRAFT_REVISION_EXHAUSTED' ? 'exhausted' : 'changed');
-        return;
-      }
       toastApiError(err, t('auth.errors.default'));
     }
   }
 
-  if (isEdit ? loadingInvoice : loadingTenant) {
+  if (isEdit ? editor.loading : loadingTenant) {
     return <div className="text-muted-foreground">{t('common.loading')}</div>;
   }
-
-  if ((isEdit && existing?.status !== 'DRAFT') || (isCredit && !existing?.creditedInvoiceId)) {
-    return <div role="alert" className="text-destructive">{t('common.loadFailed')}</div>;
+  if ((isEdit && !existing) || (isCredit && !existing?.creditedInvoiceId)) {
+    return (
+      <div role="alert" className="space-y-3">
+        <p>{t(editor.phase === 'loading' ? 'common.loadFailed' :
+          editor.phase === 'closed' ? 'draftEditor.closed' :
+          editor.phase === 'unavailable' ? 'draftEditor.unavailable' : 'draftEditor.missing')}</p>
+        {editor.phase === 'loading' && (
+          <Button variant="outline" onClick={editor.retry}>{t('draftEditor.retry')}</Button>
+        )}
+        <Button variant="outline" onClick={() => navigate(base)}>{t('common.back')}</Button>
+      </div>
+    );
   }
 
   return (
@@ -232,13 +153,13 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
         }
       />
 
-      {conflict && (
-        <div role="alert" className="mb-4 rounded-md border p-3">
-          <p>{t(`draftEditor.${conflict}`)}</p>
-          <Button variant="outline" onClick={() => window.location.reload()}>{t('draftEditor.discard')}</Button>
-        </div>
-      )}
-      <form onSubmit={(e) => void handleSubmit(onSubmit)(e)} className="grid max-w-4xl gap-6" noValidate>
+      {isEdit && <DraftStatus editor={editor} />}
+      <form onSubmit={event => {
+        event.preventDefault();
+        if (isEdit) void editor.save();
+        else void handleSubmit(onCreate)(event);
+      }} className="grid max-w-4xl gap-6" noValidate>
+        <fieldset className="grid min-w-0 gap-6" disabled={isEdit && editor.readOnly}>
         <Card>
           <CardHeader>
             <CardTitle>{t('invoices.section.metadata')}</CardTitle>
@@ -253,7 +174,7 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
                   inputId="invoice-customer"
                   selectedId={customerIdValue}
                   selectedName={pickedCustomer?.id === customerIdValue ? pickedCustomer.name : existingCustomer.data?.name}
-                  invalid={!!errors.customerId}
+                  invalid={!!errors.customerId || editor.phase === 'customerMissing'}
                   placeholder={t('invoices.fields.customerPlaceholder')}
                   onSelect={(c) => {
                     setPickedCustomer(c ? { id: c.id, name: c.name } : null);
@@ -310,7 +231,7 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
         <Card>
           <CardHeader className="flex-row items-center justify-between space-y-0">
             <CardTitle>{t('invoices.section.lineItems')}</CardTitle>
-            <Button type="button" variant="outline" size="sm" onClick={() => append(blankLine())}>
+            <Button type="button" variant="outline" size="sm" onClick={() => { editor.rowsChanged(); append(blankLine()); }}>
               <Plus className="mr-1 h-4 w-4" />
               {t('invoices.addLineItem')}
             </Button>
@@ -355,7 +276,7 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
                     size="icon"
                     aria-label={t('common.delete')}
                     disabled={fields.length === 1}
-                    onClick={() => remove(index)}
+                    onClick={() => { editor.rowsChanged(); remove(index); }}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
@@ -376,21 +297,30 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
           <CardContent className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="invoice-notes">{t('invoices.fields.notes')}</Label>
-              <Textarea id="invoice-notes" rows={3} {...register('notes')} />
+              <Textarea id="invoice-notes" rows={3} aria-invalid={!!errors.notes}
+                aria-describedby={errors.notes ? 'invoice-notes-error' : undefined} {...register('notes')} />
+              {errors.notes && (
+                <p id="invoice-notes-error" className="text-xs text-destructive">{t('draftEditor.textLimit')}</p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="invoice-terms">{t('invoices.fields.terms')}</Label>
-              <Textarea id="invoice-terms" rows={3} {...register('terms')} />
+              <Textarea id="invoice-terms" rows={3} aria-invalid={!!errors.terms}
+                aria-describedby={errors.terms ? 'invoice-terms-error' : undefined} {...register('terms')} />
+              {errors.terms && (
+                <p id="invoice-terms-error" className="text-xs text-destructive">{t('draftEditor.textLimit')}</p>
+              )}
             </div>
           </CardContent>
         </Card>
 
+        </fieldset>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={() => navigate(base)}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" disabled={isSubmitting || !!conflict}>
-            {isSubmitting ? t('common.saving') : t('invoices.saveDraft')}
+          <Button type="submit" disabled={isEdit ? !editor.canSave : isSubmitting}>
+            {isSubmitting || editor.saving ? t('common.saving') : t('invoices.saveDraft')}
           </Button>
         </div>
       </form>
