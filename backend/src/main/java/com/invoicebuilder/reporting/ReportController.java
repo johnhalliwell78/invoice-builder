@@ -1,12 +1,20 @@
 package com.invoicebuilder.reporting;
 
 import com.invoicebuilder.common.dto.ApiResponse;
+import com.invoicebuilder.common.exception.AppException;
+import com.invoicebuilder.common.exception.ErrorCode;
 import com.invoicebuilder.invoice.DocType;
 import com.invoicebuilder.invoice.InvoiceStatus;
+import com.invoicebuilder.reporting.dto.CashActivityResponse;
 import com.invoicebuilder.reporting.dto.TaxSummaryRow;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -21,6 +29,7 @@ import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 
 @RestController
@@ -30,10 +39,39 @@ public class ReportController {
 
     private final ReportService reportService;
     private final ExportService exportService;
+    private final CashActivityService cashActivityService;
 
-    public ReportController(ReportService reportService, ExportService exportService) {
+    public ReportController(ReportService reportService, ExportService exportService,
+                            CashActivityService cashActivityService) {
         this.reportService = reportService;
         this.exportService = exportService;
+        this.cashActivityService = cashActivityService;
+    }
+
+    @GetMapping("/reports/cash-activity")
+    @Operation(summary = "Receipts and reversals by booking date, up to 31 days inclusive", parameters = {
+            @Parameter(name = "from", in = ParameterIn.QUERY, required = true, schema = @Schema(type = "string", format = "date")),
+            @Parameter(name = "to", in = ParameterIn.QUERY, required = true, schema = @Schema(type = "string", format = "date"))
+    })
+    public ResponseEntity<ApiResponse<CashActivityResponse>> cashActivity(HttpServletRequest request) {
+        var report = cashActivityService.read(singleDate(request, "from"), singleDate(request, "to"));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.of(report));
+    }
+
+    // Check raw values before Spring can coerce duplicate or blank parameters.
+    private static LocalDate singleDate(HttpServletRequest request, String name) {
+        String[] values = request.getParameterValues(name);
+        if (values != null && values.length == 1 && values[0].length() == 10) {
+            try {
+                LocalDate date = LocalDate.parse(values[0]);
+                if (date.getYear() > 0) {
+                    return date;
+                }
+            } catch (DateTimeParseException ignored) {
+                // Report invalid dates and missing parameters through the same validation path.
+            }
+        }
+        throw new AppException(ErrorCode.VALIDATION_FAILED, "Expected one ISO calendar date for " + name);
     }
 
     @GetMapping("/reports/tax-summary")

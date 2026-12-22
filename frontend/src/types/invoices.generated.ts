@@ -83,6 +83,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/cash-activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Receipts and reversals by booking date, up to 31 days inclusive */
+        get: operations["cashActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -100,6 +117,12 @@ export interface components {
             count: number;
             /** @enum {string} */
             key: "CURRENT" | "D1_30" | "D31_60" | "D61_90" | "D91_PLUS";
+        };
+        ApiResponseCashActivityResponse: {
+            data?: components["schemas"]["CashActivityResponse"];
+            meta?: {
+                [key: string]: Record<string, never>;
+            };
         };
         ApiResponseInvoiceResponse: {
             data?: components["schemas"]["InvoiceResponse"];
@@ -130,6 +153,40 @@ export interface components {
             meta?: {
                 [key: string]: Record<string, never>;
             };
+        };
+        CashActivityResponse: {
+            events: components["schemas"]["CashEvent"][];
+            /** Format: date */
+            from: string;
+            /** Format: date-time */
+            readAt: string;
+            /** Format: date */
+            to: string;
+            totals: components["schemas"]["CashTotals"][];
+        };
+        CashEvent: {
+            amount: string;
+            currency: string;
+            /** Format: uuid */
+            eventId: string;
+            hasReversal: boolean;
+            /** Format: uuid */
+            invoiceId: string;
+            invoiceNumber: string;
+            /** @enum {string} */
+            kind: "RECEIPT" | "REVERSAL";
+            /** @enum {string} */
+            method: "BANK_TRANSFER" | "CARD" | "CASH" | "PAYPAL" | "OTHER";
+            /** Format: date */
+            occurredOn: string;
+            /** Format: uuid */
+            paymentId: string;
+        };
+        CashTotals: {
+            currency: string;
+            net: string;
+            received: string;
+            reversed: string;
         };
         InvoiceListItem: {
             amountDue: string;
@@ -443,6 +500,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReceivablesResponse"];
+                };
+            };
+        };
+    };
+    cashActivity: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCashActivityResponse"];
                 };
             };
         };

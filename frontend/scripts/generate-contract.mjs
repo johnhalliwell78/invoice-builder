@@ -23,6 +23,7 @@ function collect(value) {
   }
 }
 for (const [path, method] of [
+  ['/api/v1/reports/cash-activity', 'get'],
   ['/api/v1/receivables', 'get'],
   ['/api/v1/invoices', 'get'],
   ['/api/v1/invoices/{id}', 'get'],
@@ -36,6 +37,8 @@ for (const [path, method] of [
 }
 const balance = ['amountDue', 'overpayment', 'creditedAmount'];
 const requiredDecimals = {
+  CashEvent: ['amount'],
+  CashTotals: ['received', 'reversed', 'net'],
   InvoiceResponse: balance,
   PublicInvoiceResponse: balance,
   InvoiceListItem: balance,
