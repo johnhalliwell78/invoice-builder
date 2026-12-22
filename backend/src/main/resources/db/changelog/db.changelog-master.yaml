@@ -47,3 +47,5 @@ databaseChangeLog:
       file: db/changelog/0022-api-key.yaml
   - include:
       file: db/changelog/0023-webhook.yaml
+  - include:
+      file: db/changelog/0024-reminder-outbox.yaml

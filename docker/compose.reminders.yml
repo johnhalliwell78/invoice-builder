@@ -1,0 +1,12 @@
+# Test-only overlay for a fresh compose.e2e.yml project. All mail stays in Mailpit.
+services:
+  backend:
+    environment:
+      REMINDER_MODE: outbox
+      REMINDER_SWEEP_CRON: "*/5 * * * * *"
+      REMINDER_WORKER_ENABLED: "${REMINDER_WORKER_ENABLED:-true}"
+      MAIL_HOST: mailpit
+      MAIL_PORT: "1025"
+      SENDGRID_API_KEY: ""
+      STRIPE_SECRET_KEY: ""
+      STRIPE_WEBHOOK_SECRET: ""

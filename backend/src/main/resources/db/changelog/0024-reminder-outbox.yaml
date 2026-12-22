@@ -1,0 +1,34 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0024-reminder-outbox
+      author: invoice-builder
+      changes:
+        - sql:
+            sql: |
+              -- PostgreSQL requires a matching unique key for the scoped foreign key.
+              ALTER TABLE invoice ADD CONSTRAINT uk_invoice_tenant_id UNIQUE (tenant_id, id);
+              CREATE TABLE reminder_job (
+                  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+                  tenant_id uuid NOT NULL REFERENCES tenant(id),
+                  invoice_id uuid NOT NULL,
+                  due_date date NOT NULL,
+                  kind varchar(20) NOT NULL CHECK (kind = 'AUTO_OVERDUE'),
+                  state varchar(12) NOT NULL DEFAULT 'PENDING' CHECK (state IN
+                      ('PENDING','CLAIMED','SENDING','SUPPRESSED','ACCEPTED','FAILED','UNKNOWN')),
+                  attempt_count integer NOT NULL DEFAULT 0 CHECK (attempt_count BETWEEN 0 AND 3),
+                  next_attempt_at timestamptz NOT NULL DEFAULT now(),
+                  lease_token uuid,
+                  lease_expires_at timestamptz,
+                  reason_code varchar(40),
+                  created_at timestamptz NOT NULL DEFAULT now(),
+                  updated_at timestamptz NOT NULL DEFAULT now(),
+                  CONSTRAINT fk_job_invoice FOREIGN KEY (tenant_id, invoice_id)
+                      REFERENCES invoice(tenant_id, id),
+                  CONSTRAINT uk_job_intent UNIQUE (tenant_id, invoice_id, due_date, kind),
+                  CONSTRAINT ck_job_lease CHECK (
+                      (state IN ('CLAIMED','SENDING')) = (lease_token IS NOT NULL)
+                      AND (lease_token IS NULL) = (lease_expires_at IS NULL))
+              );
+              CREATE INDEX idx_reminder_due ON reminder_job(tenant_id, state, next_attempt_at, id);
+              CREATE INDEX idx_reminder_expiry ON reminder_job(lease_expires_at, tenant_id)
+                  WHERE state IN ('CLAIMED','SENDING');

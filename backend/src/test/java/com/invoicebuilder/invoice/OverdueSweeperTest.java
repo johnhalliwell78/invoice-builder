@@ -1,5 +1,7 @@
 package com.invoicebuilder.invoice;
 
+import com.invoicebuilder.invoice.reminder.OverdueTransition;
+import com.invoicebuilder.invoice.reminder.ReminderSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -16,6 +18,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -26,9 +29,18 @@ class OverdueSweeperTest {
     @Mock private InvoiceRepository invoiceRepository;
     @Mock private InvoiceService invoiceService;
 
-    private OverdueSweeper sweeper() {
+    @Mock private OverdueTransition transition;
+
+    private OverdueSweeper sweeper(ReminderSettings.Mode mode) {
         return new OverdueSweeper(invoiceRepository, invoiceService,
-                Clock.fixed(Instant.parse("2026-07-11T03:15:00Z"), ZoneOffset.UTC));
+                Clock.fixed(Instant.parse("2026-07-11T03:15:00Z"), ZoneOffset.UTC),
+                transition, new ReminderSettings(mode, false));
+    }
+
+    @Test
+    void offDoesNotScanOrRunEitherProducer() {
+        sweeper(ReminderSettings.Mode.OFF).sweep();
+        verifyNoInteractions(invoiceRepository, invoiceService, transition);
     }
 
     @Test
@@ -39,7 +51,7 @@ class OverdueSweeperTest {
                 .thenReturn(List.of(tenantA, tenantB));
         when(invoiceService.markOverdueForTenant(any(UUID.class), eq(TODAY))).thenReturn(1);
 
-        sweeper().sweep();
+        sweeper(ReminderSettings.Mode.LEGACY).sweep();
 
         verify(invoiceService).markOverdueForTenant(tenantA, TODAY);
         verify(invoiceService).markOverdueForTenant(tenantB, TODAY);
@@ -55,7 +67,7 @@ class OverdueSweeperTest {
                 .thenThrow(new IllegalStateException("boom"));
         when(invoiceService.markOverdueForTenant(healthy, TODAY)).thenReturn(2);
 
-        sweeper().sweep();
+        sweeper(ReminderSettings.Mode.LEGACY).sweep();
 
         verify(invoiceService).markOverdueForTenant(healthy, TODAY);
     }
