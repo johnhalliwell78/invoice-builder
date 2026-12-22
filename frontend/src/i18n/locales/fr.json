@@ -537,6 +537,33 @@
       }
     }
   },
+  "cashActivity": {
+    "title": "Flux de trésorerie",
+    "description": "Encaissements et annulations enregistrés, hors frais bancaires, conversions, avoirs et délais de versement.",
+    "range": "Sélectionnez de 1 à 31 jours dans l’ordre chronologique.",
+    "apply": "Appliquer les dates",
+    "refresh": "Actualiser",
+    "asOf": "Relevé le {{time}} UTC",
+    "loading": "Chargement des flux…",
+    "empty": "Aucun mouvement sur cette période.",
+    "failed": "Impossible de charger les flux.",
+    "tooMany": "Plus de 10 000 mouvements. Choisissez une période plus courte.",
+    "inconsistent": "Des paiements présentent des incohérences. Le rapprochement est indisponible.",
+    "received": "Encaissé",
+    "reversed": "Annulé",
+    "net": "Flux net",
+    "movements": "Mouvements",
+    "date": "Date",
+    "invoice": "Facture",
+    "type": "Mouvement",
+    "amount": "Montant",
+    "RECEIPT": "Encaissement",
+    "REVERSAL": "Annulation",
+    "flag": "Avec annulation",
+    "previous": "Mouvements précédents",
+    "next": "Mouvements suivants",
+    "page": "{{start}}–{{end}} sur {{total}}"
+  },
   "reports": {
     "title": "Rapports",
     "subtitle": "Exports par période et totaux de TVA pour votre comptable.",

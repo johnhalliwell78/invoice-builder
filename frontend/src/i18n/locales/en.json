@@ -537,6 +537,33 @@
       }
     }
   },
+  "cashActivity": {
+    "title": "Cash activity",
+    "description": "Recorded receipts and reversals. Excludes bank fees, currency conversions, credit notes and payout timing.",
+    "range": "Select 1 to 31 days in chronological order.",
+    "apply": "Apply dates",
+    "refresh": "Refresh",
+    "asOf": "Read at {{time}} UTC",
+    "loading": "Loading cash activity…",
+    "empty": "No cash movements in this period.",
+    "failed": "Could not load cash activity.",
+    "tooMany": "More than 10,000 movements. Choose a shorter period.",
+    "inconsistent": "Some payments have inconsistent data. Review is unavailable.",
+    "received": "Received",
+    "reversed": "Reversed",
+    "net": "Net cash",
+    "movements": "Cash movements",
+    "date": "Date",
+    "invoice": "Invoice",
+    "type": "Movement",
+    "amount": "Amount",
+    "RECEIPT": "Receipt",
+    "REVERSAL": "Reversal",
+    "flag": "Has a reversal",
+    "previous": "Previous movements",
+    "next": "Next movements",
+    "page": "{{start}}–{{end}} of {{total}}"
+  },
   "reports": {
     "title": "Reports",
     "subtitle": "Period exports and tax totals for your accountant.",

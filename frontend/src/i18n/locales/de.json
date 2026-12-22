@@ -537,6 +537,33 @@
       }
     }
   },
+  "cashActivity": {
+    "title": "Zahlungsbewegungen",
+    "description": "Erfasste Zahlungen und Stornos ohne Bankgebühren, Währungsumrechnung, Gutschriften und Auszahlungsfristen.",
+    "range": "Wählen Sie 1 bis 31 Tage in chronologischer Reihenfolge.",
+    "apply": "Zeitraum anwenden",
+    "refresh": "Aktualisieren",
+    "asOf": "Stand {{time}} UTC",
+    "loading": "Zahlungen werden geladen…",
+    "empty": "Keine Zahlungen in diesem Zeitraum.",
+    "failed": "Zahlungsbewegungen konnten nicht geladen werden.",
+    "tooMany": "Mehr als 10.000 Buchungen. Wählen Sie einen kürzeren Zeitraum.",
+    "inconsistent": "Einige Zahlungen sind inkonsistent. Ein Abgleich ist nicht möglich.",
+    "received": "Eingegangen",
+    "reversed": "Storniert",
+    "net": "Netto",
+    "movements": "Buchungen",
+    "date": "Datum",
+    "invoice": "Rechnung",
+    "type": "Vorgang",
+    "amount": "Betrag",
+    "RECEIPT": "Zahlung",
+    "REVERSAL": "Storno",
+    "flag": "Mit Storno",
+    "previous": "Vorherige Buchungen",
+    "next": "Nächste Buchungen",
+    "page": "{{start}}–{{end}} von {{total}}"
+  },
   "reports": {
     "title": "Berichte",
     "subtitle": "Zeitraum-Exporte und Steuersummen für Ihre Buchhaltung.",

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 
+import { MemoryRouter } from 'react-router-dom';
 import '@/i18n';
 
 vi.mock('@/api/reports', () => ({
@@ -19,7 +20,12 @@ function renderPage() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   );
-  return render(<ReportsPage />, { wrapper });
+  return render(
+    <MemoryRouter>
+      <ReportsPage />
+    </MemoryRouter>,
+    { wrapper },
+  );
 }
 
 beforeEach(() => {
@@ -32,6 +38,14 @@ beforeEach(() => {
 });
 
 describe('ReportsPage', () => {
+  it('links to cash activity', async () => {
+    renderPage();
+    expect(await screen.findByRole('link', { name: 'Cash activity' })).toHaveAttribute(
+      'href',
+      '/reports/cash-activity',
+    );
+  });
+
   it('breaks the period down by tax rate', async () => {
     renderPage();
 
@@ -49,7 +63,10 @@ describe('ReportsPage', () => {
     await waitFor(() =>
       expect(downloadCsv).toHaveBeenCalledWith(
         '/api/v1/exports/invoices.csv',
-        expect.objectContaining({ from: expect.any(String) as string, to: expect.any(String) as string }),
+        expect.objectContaining({
+          from: expect.any(String) as string,
+          to: expect.any(String) as string,
+        }),
         'invoices.csv',
       ),
     );

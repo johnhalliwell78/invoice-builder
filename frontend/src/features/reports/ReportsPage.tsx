@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Download } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, Download } from 'lucide-react';
 
 import { downloadCsv, getTaxSummary } from '@/api/reports';
 import { Button } from '@/components/ui/button';
@@ -46,7 +47,18 @@ export default function ReportsPage() {
 
   return (
     <div>
-      <PageHeader title={t('reports.title')} description={t('reports.subtitle')} />
+      <PageHeader
+        title={t('reports.title')}
+        description={t('reports.subtitle')}
+        actions={
+          <Link
+            className="bg-primary text-primary-foreground hover:bg-primary/90 inline-flex items-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium"
+            to="/reports/cash-activity"
+          >
+            {t('cashActivity.title')} <ArrowRight className="h-4 w-4" aria-hidden />
+          </Link>
+        }
+      />
 
       <div className="mb-6 flex flex-wrap items-end gap-3">
         <div className="space-y-1.5">
@@ -81,7 +93,7 @@ export default function ReportsPage() {
         </CardHeader>
         <CardContent>
           <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase text-muted-foreground">
+            <thead className="text-muted-foreground text-left text-xs uppercase">
               <tr>
                 <th className="pb-2 font-medium">{t('reports.columns.currency')}</th>
                 <th className="pb-2 text-right font-medium">{t('reports.columns.rate')}</th>
@@ -93,13 +105,13 @@ export default function ReportsPage() {
             <tbody className="divide-y">
               {summary.isPending ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-muted-foreground">
+                  <td colSpan={5} className="text-muted-foreground py-8 text-center">
                     {t('common.loading')}
                   </td>
                 </tr>
               ) : !summary.data?.length ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-muted-foreground">
+                  <td colSpan={5} className="text-muted-foreground py-8 text-center">
                     {t('reports.empty')}
                   </td>
                 </tr>
@@ -107,7 +119,9 @@ export default function ReportsPage() {
                 summary.data.map((row) => (
                   <tr key={`${row.currency}-${row.taxRate}`}>
                     <td className="py-2">{row.currency}</td>
-                    <td className="py-2 text-right tabular-nums">{Number(row.taxRate).toFixed(2)}%</td>
+                    <td className="py-2 text-right tabular-nums">
+                      {Number(row.taxRate).toFixed(2)}%
+                    </td>
                     <td className="py-2 text-right tabular-nums">
                       {formatCurrency(row.net, row.currency, i18n.language)}
                     </td>
