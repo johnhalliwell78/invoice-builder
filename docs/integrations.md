@@ -57,6 +57,9 @@ curl --fail-with-body -X POST "$API/invoices/$ID/send" \
 - `400 INVALID_DRAFT_REVISION` means the value was missing or malformed. Use
   a single ASCII decimal from `0` through `9223372036854775807` without
   padding, sign or separators. Upgrade clients together before enabling writes.
+  If an old browser tab receives this error, copy any unsaved edits before
+  reloading. Reloading discards the in-memory form. Review the current draft
+  again before applying the saved edits.
 - `409 DRAFT_REVISION_CONFLICT` means someone saved first. Preserve your input,
   fetch the detail again, reconcile the versions and ask for confirmation.
   Never substitute a newer number into an old command automatically.
@@ -73,6 +76,12 @@ For a stale revision, compare the saved customer, currency, dates, discount and
 ordered line items as a group. Preserve the submitted note and terms separately.
 Never treat identical values in a follow-up read as proof of which request won.
 A fresh user decision is required before a new write after a conflict or lost response.
+
+The issuer app can repeat a command once after a 401 and a successful token
+refresh. It keeps the original body and revision. The same session and screen
+must still be active, and connectivity must have remained available. A brief
+disconnect during refresh cancels the retry even if the connection returns.
+Leaving the page cannot cancel a write the server has already accepted.
 
 ## Outbound webhooks
 

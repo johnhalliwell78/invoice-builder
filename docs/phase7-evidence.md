@@ -53,7 +53,8 @@ Counts below refer to whole suites at each milestone. Integration tests are incl
 | P7.6 · opt-in | — | — | 401 | 42 | 135 focused tests. Ten keystrokes, one update after two quiet seconds. A delayed first response plus later edits produced two updates with revisions 0 and 1. No auto-create, estimate or credit writes. |
 | P7.6 · recovery | — | — | 412 | 48 | 146 focused tests. Fixed a duplicate clean exit and a retry after disabling during 401 refresh. Verified cancelled navigation, offline, hidden, account replacement, failed reads and one explicit save after conflict. |
 | P7.7 | — | — | 415 | 50 | 149 focused tests, 400 deterministic traces, every lifecycle phase reached, ordered 100-line save and separate issuer bundles. The rebuilt API matched the generated contract. |
-| P7.8 | 345 | 115 | 415 | 50 | Clean backend check, production build, API contract, reminder delivery, two-session acceptance, read-only example and coordinated fallback passed. No failed or skipped tests in the final runs. |
+| P7.8 · release checks | 345 | 115 | 415 | 50 | Clean backend check, production build, API contract, reminder delivery, two-session acceptance, read-only example and coordinated fallback passed. No failed or skipped tests in these reruns. |
+| P7.8 · after review | 352 | 120 | 432 | 52 | Clean backend check, both Node versions, production builds, contract comparison and all Chromium scenarios passed. The final suites had zero failures and zero skips. |
 
 ### Manual release checks
 
@@ -62,6 +63,16 @@ The first release run exposed a form reset reported as a named edit. It removed 
 A separate delayed-response test left the Send dialog open after a committed send while the next GET was stalled. Send and Issue now put the committed document in the detail cache immediately. Invalidation runs independently of the confirmed action. Delete also completes independently. Private reads and previews have a 15-second limit and guarded writes have a 30-second limit. A write timeout requires inspection because the server may still commit.
 
 The PostgreSQL race tests check the final ordered lines, totals, audit actions, email count and source debt. A third connection verifies that Issue has already locked the note while waiting for its source. Independent browser contexts repeated the €119 to €142.80 correction, delivered one Mailpit message and checked the isolated recipient. The synthetic credit and estimate cases also fit within the five-minute browser exercise. The disposable reminder overlay produced one automatic history entry and one Mailpit delivery across two further sweeps. The live link matched the synthetic invoice and the reminder carried no attachment. The separate restricted HTTPS example still showed €80.00 due and denied private routes.
+
+### Independent review and regression checks
+
+A separate reviewer examined the combined change from Phase 4 through Phase 7. Two fixes and additional checks followed.
+
+- **Leaving during a 401 refresh.** In Chromium, the previous client sent DELETE twice when the issuer went back while refresh was pending. The first attempt returned 401. With the fix, that is the only attempt and the draft stays at revision 0. All four guarded commands now check session ownership, the mounted screen and uninterrupted connectivity before retrying. The 16 transport cases cover leaving, going offline, reconnecting before refresh completes and a valid retry for each command. Twelve failed before the fix. A write that already reached the server can still commit.
+- **Older tabs.** An older client displayed a technical header error. The current editor treated it as invalid input. The API now tells the issuer in English, German or French to preserve edits before reloading. A Phase 6 browser client and a Phase 7 client with the header removed both received 400, retained their local note and left the server at revision 0. The current editor offers **Reload page**. Dismissing the browser confirmation kept the note.
+- **Equal numerical totals.** In Chromium, a local €120 line and a −€20 adjustment conflicted with a $100 version that started with a −$10 adjustment and charged tax on two $50 units. The issuer had to choose the currency and lines together. The server preview showed $90 subtotal and $10 tax. Applying the choice left the server at revision 2. The explicit save used the same ordered inputs and retained the note at revision 3.
+- **Credit before cash.** A PostgreSQL lock check showed a €1 receipt waiting for a €100 credit to settle the source. The receipt then failed with 409. The source held €100 credit, zero cash and zero due, with no receipt or payment timestamp. The test also checked the two audit entries and absence of email.
+- **Amounts and event order.** The preview kept a signed subtotal and tax when the total hit zero, and returned `9999999999999.99` exactly at the storage limit. A signed test refund arriving before checkout remained eligible for retry. After checkout, processing that event twice left €89.99 paid and €10.01 due. The amount paid on the other tenant's invoice stayed at €100.
 
 ### Dependency decision
 
@@ -80,14 +91,18 @@ On an Apple M1 Pro running macOS 15.5 and Chromium 161.0.8219.4, the script chan
 | 1 | 29.6 ms | 30.4 ms | 28.3 ms | 30.7 ms | 1, 1, 1, 0 |
 | 100 | 29.1 ms | 30.1 ms | 29.5 ms | 30.5 ms | 1, 1, 1, 0 |
 
-The P7.8 rerun measured 28.6 ms median and 30.7 ms p95 with one row, and 29.3 ms median and 30.3 ms p95 with 100 rows. Both sizes had the same request counts as P7.7. The browser fetched the same number of compressed bytes for each route.
+Before the independent review, the P7.8 rerun measured 28.6 ms median and 30.7 ms p95 with one row, and 29.3 ms median and 30.3 ms p95 with 100 rows. Both sizes had the same request counts as P7.7. The browser fetched the same number of compressed bytes for each route.
+
+After the fixes, one row measured 27.2 ms median and 30.5 ms p95. At 100 rows, the median was 29.1 ms and p95 was 30.1 ms, below the 100 ms target. Each run made one detail read, one initial preview, one edit preview and zero writes.
 
 Autosave was off for the timing samples. The original baseline measured zero writes and did not count previews separately. In the separate opt-in browser check, changing the last price from €50 to €60 produced one new preview, one PUT, revision 1 and unchanged line order. The saved balances were €142.80 and €11,923.80 respectively.
 
-| JavaScript fetched on navigation | Baseline gzip bytes | P7.7 gzip bytes | Difference |
-|---|---:|---:|---:|
-| Editor including entry and issuer shell | 236,030 | 261,589 | +25,559 |
-| Anonymous recipient | 184,122 | 184,620 | +498 |
+| JavaScript fetched on navigation | Baseline gzip bytes | P7.7 gzip bytes | After review | Change from baseline |
+|---|---:|---:|---:|---:|
+| Editor including entry and issuer shell | 236,030 | 261,589 | 261,831 | +25,801 |
+| Anonymous recipient | 184,122 | 184,620 | 184,657 | +535 |
+
+The full editor grew by 25,801 compressed bytes across all Phase 7 changes. The 25 KiB decision threshold applied to the [isolated adapter measurement](#dependency-decision), which added 14,412 bytes.
 
 The browser figures sum gzip sizes for distinct JavaScript resources during a fresh navigation, before opening the comparison. An initial shared translation bundle pushed the Vite entry over 500 kB. Loading editor and action strings with their respective issuer pages brought the entry below the warning threshold. The production import check also verifies that editor actors, issuer strings for draft operations and the comparison component stay outside the public route.
 
@@ -134,9 +149,11 @@ Two additional runs each passed 71 integration tests across eight suites with no
 
 The first frontend release run passed 414 of 415 tests. Loading the issuer routes inside the translation test exceeded the five-second test limit. The translation check now imports the locale modules directly and verifies keys and interpolation variables in all three languages. A separate production build check follows the static imports of the editor, detail, conflict review and anonymous recipient routes. It checks that issuer modules and translations stay off the recipient route. The full rerun passed without increasing the timeout.
 
-A fresh frontend copy also passed the checks with the CI toolchain, Node.js 22.22.0 and pnpm 10.18.2. Offline frozen installation, lint, type checking, 415 tests, production build and route isolation passed locally.
+The new retry and browser tests initially failed lint for an unnecessary async wrapper and untyped request data. Removing the wrapper and specifying the request shape resolved both. After the review, the main frontend and a fresh copy using the CI toolchain (Node.js 22.22.0, pnpm 10.18.2) each passed frozen installation, lint, type checking, 432 tests in 41 files, production build and route isolation. Java compilation still warns about missing Stripe SDK annotation metadata. Gradle reports deprecated features and React Router logs future flag notices during tests.
 
-The [outage drill](observability.md#backend-restarts-with-docker-compose-2191) initially stopped when a backend recreation lost the default Docker network. A second run reproduced `UnknownHostException: postgres`. With the same network declarations and a process that only slept, one of 16 starts had only the telemetry network. Giving the default endpoint explicit priority retained both attachments in all 20 follow-up starts on Compose 2.19.1. The full drill then passed. Prometheus returned 28 series. One uncertain handoff stayed UNKNOWN across restarts. A second job produced one ACCEPTED history entry and a single Mailpit message. Pending count and oldest age returned to zero. The temporary stack and its credentials were removed.
+All verification ran locally. The repository's push workflows target `main`. A push to `master` does not run them. The checks used one local application instance, signed synthetic Stripe events and Mailpit. Hosted deployment, coordination of recurring jobs across replicas, live OAuth, payment processing and external SMTP delivery remain unverified.
+
+The [outage drill](observability.md#backend-restarts-with-docker-compose-2191) initially stopped when a backend recreation lost the default Docker network. A second run reproduced `UnknownHostException: postgres`. With the same network declarations and a process that only slept, one of 16 starts had only the telemetry network. Giving the default endpoint explicit priority retained both attachments in all 20 follow-up starts on Compose 2.19.1. The full drill passed after the network change and again on the final build. Prometheus returned 28 series in both runs. One uncertain handoff stayed UNKNOWN across restarts. A second job produced one ACCEPTED history entry and a single Mailpit message. Pending count and oldest age returned to zero. The temporary stack and its credentials were removed.
 
 The final local suite uses the Java 21 wrapper, PostgreSQL Testcontainers and the pinned pnpm. Start with a free disposable project and ports, as in the [contributor guide](../AGENTS.md#verification). The backend report check rejects empty or skipped integration suites. Compare the generated contract against the rebuilt API. Run the [Mailpit reminder drill](reminder-operations.md#run-the-disposable-mailpit-drill) separately after removing that browser stack. The existing read-only example has its own check.
 

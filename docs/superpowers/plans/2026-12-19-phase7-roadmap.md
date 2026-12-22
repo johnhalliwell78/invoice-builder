@@ -259,7 +259,7 @@ flowchart LR
 
 `codex/draft-local-release` · Protect the release instead of adding scope.
 
-- [ ] **4 h** — Run all full checks from a fresh disposable database and exercise migration from an existing fixture. Inspect changed and untracked files. Independently review the race matrix, error localization, request counts and dependency diff. Confirm the existing settlement, recurring, reminder and cash-review flows remain functional.
+- [x] **4 h** — Run all full checks from a fresh disposable database and exercise migration from an existing fixture. Inspect changed and untracked files. Independently review the race matrix, error localization, request counts and dependency diff. Confirm the existing settlement, recurring, reminder and cash-review flows remain functional.
 - [x] **2 h** — Rehearse falling back to manual mode and a coordinated local rollback, leaving the additive column intact. Record actual versions, pass/fail/skip totals, remaining risks, observed bundle cost and what was cut in `docs/phase7-evidence.md`. Update `docs/integrations.md` and the local section of `docs/demo.md`. Keep all services local. The subsequent source push is separate from deployment.
 - [x] **2 h** — Fix, rerun and record residual limitations. Rehearse the acceptance story once in a fresh session. If any critical gate is unresolved, keep the affected feature disabled and report the exact failing case.
 
