@@ -1,0 +1,65 @@
+# Add only to compose.e2e.yml + compose.reminders.yml. Keep both secrets outside Git.
+services:
+  backend:
+    environment:
+      SPRING_PROFILES_ACTIVE: prod,observability
+      MANAGEMENT_SERVER_ADDRESS: reminder-target
+    secrets:
+      - source: scrape
+        target: reminder.scrape.secret
+    networks:
+      default: {}
+      telemetry:
+        aliases: [reminder-target]
+  prometheus:
+    image: prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2h
+      - --storage.tsdb.retention.size=128MB
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    secrets: [scrape]
+    networks: [telemetry]
+    healthcheck:
+      test: [CMD, wget, -qO-, http://127.0.0.1:9090/-/ready]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+  grafana:
+    image: grafana/grafana:13.3.3@sha256:0446304a3080a17bd1a795e37471547791d04ca3a72f40279013202e04a61e64
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/reminders.json
+    secrets: [grafana]
+    ports: ["127.0.0.1:13000:3000"]
+    volumes:
+      - ./observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./observability/grafana/dashboards:/etc/grafana/dashboards:ro
+    # Explicit endpoints keep both networks attached on Compose v2.19.
+    networks:
+      viewer:
+        priority: 100
+      telemetry: {}
+    healthcheck:
+      test: [CMD, wget, -qO-, http://127.0.0.1:3000/api/health]
+      interval: 3s
+      timeout: 2s
+      retries: 40
+networks:
+  telemetry:
+    internal: true
+  viewer: {}
+secrets:
+  scrape:
+    file: ${IB_OBS_SECRETS:?set IB_OBS_SECRETS to a private temporary directory}/scrape
+  grafana:
+    file: ${IB_OBS_SECRETS:?set IB_OBS_SECRETS to a private temporary directory}/grafana
