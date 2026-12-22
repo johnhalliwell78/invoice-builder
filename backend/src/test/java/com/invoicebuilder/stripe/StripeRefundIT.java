@@ -54,11 +54,15 @@ class StripeRefundIT extends IntegrationTestBase {
     }
 
     private StripeWebhookService.Outcome refund(int event, int totalMinor) {
+        return refund(intent, event, totalMinor);
+    }
+
+    private StripeWebhookService.Outcome refund(String paymentIntent, int event, int totalMinor) {
         String body = """
                 {"id":"evt_%s_%d","type":"charge.refunded","object":"event","api_version":"%s",
                  "data":{"object":{"object":"charge","id":"ch_%s","payment_intent":"%s",
                    "currency":"eur","amount_refunded":%d}}}
-                """.formatted(suffix, event, com.stripe.Stripe.API_VERSION, suffix, intent, totalMinor);
+                """.formatted(suffix, event, com.stripe.Stripe.API_VERSION, suffix, paymentIntent, totalMinor);
         return webhooks.handle(body, StripeSignatures.header(body, SECRET));
     }
 
@@ -71,6 +75,26 @@ class StripeRefundIT extends IntegrationTestBase {
                 """.formatted(suffix, event, type, com.stripe.Stripe.API_VERSION, suffix, intentJson,
                 target.getId(), target.getTenantId());
         return webhooks.handle(body, StripeSignatures.header(body, SECRET));
+    }
+
+    @Test
+    void earlyRefundBooksOnceAfterTheMatchingCheckoutArrives() {
+        Tenant tenant = createTenant();
+        Invoice target = createDocument(tenant, createCustomer(tenant, "Later checkout"),
+                DocType.INVOICE, "100.00", InvoiceStatus.SENT);
+        String delayed = "pi_later_" + suffix;
+        assertThat(refund(delayed, 1, 1001)).isEqualTo(RETRY);
+        assertThat(events.existsById("evt_" + suffix + "_1")).isFalse();
+
+        assertThat(checkout(target, 2, "completed", "\"" + delayed + "\"")).isEqualTo(PROCESSED);
+        assertThat(refund(delayed, 1, 1001)).isEqualTo(PROCESSED);
+        assertThat(refund(delayed, 1, 1001)).isEqualTo(ACKNOWLEDGED);
+        Invoice current = invoiceRepository.findById(target.getId()).orElseThrow();
+        assertThat(current.getAmountPaid()).isEqualByComparingTo("89.99");
+        assertThat(current.getAmountDue()).isEqualByComparingTo("10.01");
+        assertThat(current.getStatus()).isEqualTo(InvoiceStatus.SENT);
+        assertThat(invoiceRepository.findById(invoice.getId()).orElseThrow().getAmountPaid())
+                .isEqualByComparingTo("100.00");
     }
 
     @Test
