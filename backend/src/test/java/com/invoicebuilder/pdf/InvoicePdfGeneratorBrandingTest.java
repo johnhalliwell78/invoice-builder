@@ -5,10 +5,15 @@ import com.invoicebuilder.customer.Customer;
 import com.invoicebuilder.invoice.Invoice;
 import com.invoicebuilder.invoice.InvoiceLineItem;
 import com.invoicebuilder.tenant.Tenant;
+import com.itextpdf.kernel.pdf.PdfDocument;
+import com.itextpdf.kernel.pdf.PdfReader;
+import com.itextpdf.kernel.pdf.canvas.parser.PdfTextExtractor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.StaticMessageSource;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -80,6 +85,28 @@ class InvoicePdfGeneratorBrandingTest {
         invoice.setSubtotal(new BigDecimal("100.00"));
         invoice.setTaxTotal(new BigDecimal("19.00"));
         invoice.setTotal(new BigDecimal("119.00"));
+    }
+
+    @Test
+    void unknownCurrencyDoesNotAcquireTheRecipientsLocalCurrency() throws IOException {
+        tenant.setDefaultLocale("de-DE");
+        invoice.setCurrency("ZZZ");
+        byte[] pdf = generator.render(invoice, tenant, customer, "classic", null);
+        try (var document = new PdfDocument(new PdfReader(new ByteArrayInputStream(pdf)))) {
+            String text = PdfTextExtractor.getTextFromPage(document.getFirstPage());
+            assertThat(text).contains("ZZZ", "119,00").doesNotContain("€");
+        }
+    }
+
+    @Test
+    void rendersOutstandingBalanceAfterCreditsAndPayments() throws IOException {
+        invoice.setCreditedAmount(new BigDecimal("20.00"));
+        invoice.setAmountPaid(new BigDecimal("10.00"));
+        byte[] pdf = generator.render(invoice, tenant, customer, "classic", null);
+        try (var document = new PdfDocument(new PdfReader(new ByteArrayInputStream(pdf)))) {
+            String text = PdfTextExtractor.getTextFromPage(document.getFirstPage());
+            assertThat(text).contains("20.00", "10.00", "89.00").doesNotContain("109.00");
+        }
     }
 
     @Test

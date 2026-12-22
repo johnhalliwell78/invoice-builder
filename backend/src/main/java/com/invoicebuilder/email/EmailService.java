@@ -1,6 +1,7 @@
 package com.invoicebuilder.email;
 
 import com.invoicebuilder.config.AppProperties;
+import com.sendgrid.Client;
 import com.sendgrid.Method;
 import com.sendgrid.Request;
 import com.sendgrid.Response;
@@ -12,6 +13,8 @@ import com.sendgrid.helpers.mail.objects.Email;
 import com.sendgrid.helpers.mail.objects.Personalization;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
+import org.apache.http.client.config.RequestConfig;
+import org.apache.http.impl.client.HttpClients;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ByteArrayResource;
@@ -119,20 +122,23 @@ public class EmailService {
             mail.addAttachments(attachment);
         }
 
-        try {
-            SendGrid sg = new SendGrid(properties.sendgrid().apiKey());
+        var timeout = RequestConfig.custom().setConnectionRequestTimeout(5_000)
+                .setConnectTimeout(10_000).setSocketTimeout(20_000).build();
+        try (var client = new Client(HttpClients.custom().setDefaultRequestConfig(timeout)
+                .disableAutomaticRetries().disableRedirectHandling().build())) {
+            SendGrid sg = new SendGrid(properties.sendgrid().apiKey(), client);
             Request request = new Request();
             request.setMethod(Method.POST);
             request.setEndpoint("mail/send");
             request.setBody(mail.build());
             Response response = sg.api(request);
-            if (response.getStatusCode() >= 300) {
-                throw new IllegalStateException("SendGrid responded " + response.getStatusCode()
-                        + ": " + response.getBody());
+            if (response.getStatusCode() < 200 || response.getStatusCode() >= 300) {
+                throw new IllegalStateException("SendGrid rejected the message");
             }
-            log.info("SendGrid accepted email to {} (status {})", message.toEmail(), response.getStatusCode());
-        } catch (IOException e) {
-            throw new IllegalStateException("Failed to deliver email via SendGrid", e);
+            log.info("SendGrid accepted email (status {})", response.getStatusCode());
+        } catch (IOException | RuntimeException e) {
+            // SDK exceptions can contain a raw provider response or an address.
+            throw new IllegalStateException("Failed to deliver email via SendGrid");
         }
     }
 
@@ -157,9 +163,9 @@ public class EmailService {
                         new ByteArrayResource(message.attachmentBytes()), "application/pdf");
             }
             mailSender.send(mime);
-            log.info("SMTP delivery to {} via {}", message.toEmail(), properties.sendgrid().fromEmail());
-        } catch (MessagingException | IOException e) {
-            throw new IllegalStateException("Failed to deliver email via SMTP", e);
+            log.info("SMTP accepted email");
+        } catch (MessagingException | IOException | RuntimeException e) {
+            throw new IllegalStateException("Failed to deliver email via SMTP");
         }
     }
 }

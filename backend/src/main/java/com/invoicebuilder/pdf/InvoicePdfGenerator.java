@@ -32,7 +32,7 @@ import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
-import java.math.BigDecimal;
+import java.text.DecimalFormat;
 import java.text.NumberFormat;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
@@ -237,10 +237,17 @@ public class InvoicePdfGenerator {
         }
         addTotalRow(right, t("pdf.invoice.total", locale), money.format(invoice.getTotal()),
                 true, modern, accent);
-        if (invoice.getAmountPaid() != null && invoice.getAmountPaid().signum() > 0) {
-            BigDecimal balance = invoice.getTotal().subtract(invoice.getAmountPaid());
+        if (invoice.getCreditedAmount().signum() > 0) {
+            addTotalRow(right, t("pdf.invoice.credited", locale), money.format(invoice.getCreditedAmount()), false, false, accent);
+        }
+        if (invoice.getAmountPaid().signum() > 0) {
             addTotalRow(right, t("pdf.invoice.amountPaid", locale), money.format(invoice.getAmountPaid()), false, false, accent);
-            addTotalRow(right, t("pdf.invoice.balanceDue", locale), money.format(balance), true, false, accent);
+        }
+        if (invoice.getAmountPaid().signum() > 0 || invoice.getCreditedAmount().signum() > 0) {
+            addTotalRow(right, t("pdf.invoice.balanceDue", locale), money.format(invoice.getAmountDue()), true, false, accent);
+        }
+        if (invoice.getOverpayment().signum() > 0) {
+            addTotalRow(right, t("pdf.invoice.overpayment", locale), money.format(invoice.getOverpayment()), false, false, accent);
         }
         totals.addCell(bare().add(right));
         doc.add(totals);
@@ -304,8 +311,18 @@ public class InvoicePdfGenerator {
         try {
             fmt.setCurrency(Currency.getInstance(currencyCode));
         } catch (IllegalArgumentException ignored) {
-            // unknown currency code — fall back to whatever the locale picks
+            // A historical or custom code must never acquire the locale's currency.
+            if (fmt instanceof DecimalFormat decimal) {
+                var symbols = decimal.getDecimalFormatSymbols();
+                symbols.setCurrencySymbol(currencyCode);
+                decimal.setDecimalFormatSymbols(symbols);
+            } else {
+                throw new IllegalArgumentException("Cannot format currency " + currencyCode);
+            }
         }
+        // The ledger stores two places, including fractional whole-unit currency drafts.
+        fmt.setMinimumFractionDigits(2);
+        fmt.setMaximumFractionDigits(2);
         return fmt;
     }
 
