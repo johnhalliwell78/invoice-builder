@@ -45,6 +45,17 @@ export function useDraftEditor(
   const snapshot = useSelector(actor, state => state);
   const { value: phase, context } = snapshot;
   const { reset, getValues, trigger, subscribe } = form;
+  const replacing = useRef(false);
+  const replaceForm = useCallback((values: FormValues) => {
+    // reset() can echo the most recent field name. Only user edits advance
+    // the sequence. In particular, a reset must never schedule a new save.
+    replacing.current = true;
+    try {
+      reset(values);
+    } finally {
+      replacing.current = false;
+    }
+  }, [reset]);
   const active = useRef(true);
   const current = useCallback(() => active.current && useAuthStore.getState().session === session &&
     actor.getSnapshot().value !== 'retired', [actor, session]);
@@ -85,7 +96,7 @@ export function useDraftEditor(
     return subscribe({
       formState: { values: true },
       callback: ({ name, values }) => {
-        if (name && name !== 'lineItems' && current()) {
+        if (!replacing.current && name && name !== 'lineItems' && current()) {
           actor.send({ type: 'EDIT', customer: name === 'customerId' ? values.customerId : undefined });
         }
       },
@@ -109,9 +120,9 @@ export function useDraftEditor(
     actor.send({ type: 'SERVER', doc: data });
     const next = actor.getSnapshot();
     if (next.value === 'clean' && next.context.base && next.context.base !== previous) {
-      reset(fromInvoice(next.context.base));
+      replaceForm(fromInvoice(next.context.base));
     }
-  }, [id, isFetchedAfterMount, data, error, actor, current, reset]);
+  }, [id, isFetchedAfterMount, data, error, actor, current, replaceForm]);
 
   useEffect(() => {
     if (!current() || (!context.latest && phase !== 'missing')) return;
@@ -204,14 +215,14 @@ export function useDraftEditor(
       return 'accepted' as const;
     }
     actor.send({ type: 'APPLY', revision: latest.draftRevision, sequence: review.sequence });
-    reset(values);
+    replaceForm(values);
     return 'applied' as const;
   }
 
   function discard() {
     if (!current() || actor.getSnapshot().value !== 'review') return;
     actor.send({ type: 'DISCARD' });
-    reset(fromInvoice(actor.getSnapshot().context.base!));
+    replaceForm(fromInvoice(actor.getSnapshot().context.base!));
   }
 
   return {

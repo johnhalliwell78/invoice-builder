@@ -211,18 +211,32 @@ function OpenDialog({
           <Label htmlFor="send-subject">{t('invoices.fields.subject')}</Label>
           <Input
             id="send-subject"
+            aria-invalid={!!errors.subject}
+            aria-describedby={errors.subject ? 'send-subject-error' : undefined}
             placeholder={t('invoices.fields.subjectPlaceholder')}
             {...register('subject')}
           />
+          {errors.subject && (
+            <p id="send-subject-error" role="alert" className="text-xs text-destructive">
+              {t('draftEditor.maxLength', { limit: 255 })}
+            </p>
+          )}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="send-message">{t('invoices.fields.message')}</Label>
           <Textarea
             id="send-message"
+            aria-invalid={!!errors.message}
+            aria-describedby={errors.message ? 'send-message-error' : undefined}
             rows={5}
             placeholder={t('invoices.fields.messagePlaceholder')}
             {...register('message')}
           />
+          {errors.message && (
+            <p id="send-message-error" role="alert" className="text-xs text-destructive">
+              {t('draftEditor.maxLength', { limit: 4000 })}
+            </p>
+          )}
         </div>
       </form>
     </Modal>

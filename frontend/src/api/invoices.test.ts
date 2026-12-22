@@ -85,7 +85,7 @@ it('sends the captured revision exactly, including above the safe integer limit'
   const values = { customerId: 'cust', currency: 'EUR', issueDate: '2026-01-01', dueDate: '2026-02-01', lineItems: [] };
   await updateInvoice('i1', '9007199254740993', values);
   expect(put).toHaveBeenCalledWith('/api/v1/invoices/i1', values, {
-    headers: { 'X-Draft-Revision': '9007199254740993' },
+    timeout: 30_000, headers: { 'X-Draft-Revision': '9007199254740993' },
   });
 });
 

@@ -49,7 +49,7 @@ function checkedDetail(data: Invoice): Invoice {
 }
 
 function draftHeaders(expected: string) {
-  return { headers: { 'X-Draft-Revision': revision.parse(expected) } };
+  return { timeout: 30_000, headers: { 'X-Draft-Revision': revision.parse(expected) } };
 }
 
 function checkedReceipt<T extends Payment | Reversal>(entry: T): T {
@@ -60,7 +60,7 @@ export async function previewTotals(
   payload: Pick<InvoicePayload, 'lineItems' | 'discountAmount'>,
   signal: AbortSignal,
 ): Promise<PreviewTotals> {
-  const res = await api.post<ApiEnvelope<unknown>>('/api/v1/invoices/preview-totals', payload, { signal });
+  const res = await api.post<ApiEnvelope<unknown>>('/api/v1/invoices/preview-totals', payload, { signal, timeout: 15_000 });
   return totals.parse(res.data.data);
 }
 
@@ -154,7 +154,7 @@ export async function listInvoices(params: InvoiceListParams): Promise<PageRespo
 }
 
 export async function getInvoice(id: string, signal?: AbortSignal): Promise<Invoice> {
-  const res = await api.get<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}`, { signal });
+  const res = await api.get<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}`, { signal, timeout: 15_000 });
   return checkedDetail(res.data.data);
 }
 
@@ -183,7 +183,7 @@ export async function sendInvoice(id: string, draftRevision: string, payload?: S
 }
 
 export async function getEmailPreview(id: string, signal?: AbortSignal): Promise<EmailPreview> {
-  const res = await api.get<ApiEnvelope<EmailPreview>>(`/api/v1/invoices/${id}/email-preview`, { signal });
+  const res = await api.get<ApiEnvelope<EmailPreview>>(`/api/v1/invoices/${id}/email-preview`, { signal, timeout: 15_000 });
   revision.parse(res.data.data.draftRevision);
   return res.data.data;
 }

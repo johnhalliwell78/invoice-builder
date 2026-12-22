@@ -47,7 +47,8 @@
     "review": "Änderungen prüfen",
     "invalidReview": "Korrigiere die markierten Felder, um die Versionen zu vergleichen, oder verwirf deine Änderungen.",
     "applied": "Auswahl übernommen. Speichere den Entwurf, um die Änderungen zu bestätigen.",
-    "accepted": "Aktuelle Version geladen. Es wurden keine Änderungen gespeichert."
+    "accepted": "Aktuelle Version geladen. Es wurden keine Änderungen gespeichert.",
+    "maxLength": "Verwende höchstens {{limit}} Zeichen."
   },
   "receivables": {
     "legacyBalance": "Bitte prüfen Sie den Währungscode „{{code}}“. Diese Beträge sind nicht in der Tabelle enthalten. Offen {{open}}, überfällig {{pastDue}}.",

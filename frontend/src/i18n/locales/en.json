@@ -47,7 +47,8 @@
     "review": "Review changes",
     "invalidReview": "Correct the highlighted fields to compare versions, or discard your edits.",
     "applied": "Choices applied. Save the draft to confirm your changes.",
-    "accepted": "Latest version loaded. No changes were saved."
+    "accepted": "Latest version loaded. No changes were saved.",
+    "maxLength": "Use at most {{limit}} characters."
   },
   "receivables": {
     "legacyBalance": "Check the currency code “{{code}}”. These balances are separate from the table. Open {{open}}, past due {{pastDue}}.",

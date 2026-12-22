@@ -92,7 +92,7 @@ export function useDeleteInvoice() {
   return useSessionMutation({
     draft: true,
     mutationFn: ({ id, draftRevision }: DraftTarget) => deleteInvoice(id, draftRevision),
-    onSuccess: () => invalidateDocuments(qc),
+    onSuccess: () => { void invalidateDocuments(qc); },
   });
 }
 
@@ -102,7 +102,12 @@ export function useSendInvoice() {
     draft: true,
     mutationFn: (args: DraftTarget & { payload?: SendInvoicePayload }) =>
       sendInvoice(args.id, args.draftRevision, args.payload),
-    onSuccess: () => invalidateDocuments(qc),
+    onSuccess: doc => {
+      // The action committed. Stop offering the old draft immediately,
+      // even if one of the subsequent reads stalls or fails.
+      qc.setQueryData([...KEY, 'detail', doc.id], doc);
+      void invalidateDocuments(qc);
+    },
   });
 }
 
@@ -215,7 +220,12 @@ export function useIssueCreditNote() {
   return useSessionMutation({
     draft: true,
     mutationFn: ({ id, draftRevision }: DraftTarget) => issueCreditNote(id, draftRevision),
-    onSuccess: () => invalidateDocuments(qc),
+    onSuccess: doc => {
+      // The action committed. Stop offering the old draft immediately,
+      // even if one of the subsequent reads stalls or fails.
+      qc.setQueryData([...KEY, 'detail', doc.id], doc);
+      void invalidateDocuments(qc);
+    },
   });
 }
 

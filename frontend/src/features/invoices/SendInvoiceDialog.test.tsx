@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -145,6 +145,24 @@ describe('SendInvoiceDialog', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     expect(sendInvoice).toHaveBeenCalledTimes(1);
   });
+
+  it.each([['send-subject', 255], ['send-message', 4000]] as const)(
+    'identifies an overlong %s and sends only after correction',
+    async (id, limit) => {
+      const user = userEvent.setup();
+      renderDialog();
+      await screen.findByDisplayValue(PREVIEW.body);
+      const field = document.getElementById(id)!;
+      fireEvent.change(field, { target: { value: 'x'.repeat(limit + 1) } });
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field).toHaveAccessibleDescription(new RegExp(String(limit)));
+      expect(sendInvoice).not.toHaveBeenCalled();
+      fireEvent.change(field, { target: { value: 'Corrected' } });
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      expect(sendInvoice).toHaveBeenCalledOnce();
+    },
+  );
 
   it('prefills recipient, subject, and message from the email preview', async () => {
     renderDialog();

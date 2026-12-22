@@ -629,3 +629,23 @@ it('invalidates an otherwise fresh invoice list after explicitly accepting a rem
   expect(client.getQueryState(list)?.isInvalidated).toBe(true);
   expect(api.updateInvoice).toHaveBeenCalledTimes(1);
 });
+
+it('announces Apply exactly until the next real edit and never invents a change on discard', async () => {
+  vi.mocked(api.getInvoice).mockResolvedValueOnce(draft()).mockResolvedValue(draft('1', {
+    lineItems: [{ ...draft().lineItems[0], description: 'Changed' }],
+  }));
+  vi.mocked(api.updateInvoice).mockRejectedValueOnce({ isAxiosError: true, response: { status: 409 } });
+  const user = open('/invoices/i1/edit');
+  const note = await screen.findByLabelText('Notes');
+  await user.type(note, 'Local');
+  await user.click(screen.getByRole('button', { name: 'Save draft' }));
+  await user.click(await screen.findByRole('button', { name: 'Review changes' }));
+  const apply = await screen.findByRole('button', { name: 'Apply to form' });
+  await waitFor(() => expect(apply).toBeEnabled());
+  await user.click(apply);
+  expect(await screen.findByText(/Choices applied/)).toHaveFocus();
+  expect(note).toHaveValue('Local');
+  await user.type(note, ' edit');
+  expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+  expect(api.updateInvoice).toHaveBeenCalledTimes(1);
+});
