@@ -33,6 +33,18 @@ public class Invoice {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    // Counts accepted draft replacements, independently of payment and status transitions.
+    @Column(name = "draft_revision", nullable = false)
+    private long draftRevision;
+
+    public long getDraftRevision() {
+        return draftRevision;
+    }
+
+    void advanceDraftRevision() {
+        draftRevision = Math.incrementExact(draftRevision);
+    }
+
     @Column(name = "tenant_id", nullable = false)
     private UUID tenantId;
 

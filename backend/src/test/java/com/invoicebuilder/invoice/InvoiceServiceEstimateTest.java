@@ -180,6 +180,7 @@ class InvoiceServiceEstimateTest {
 
     @Test
     void duplicateKeepsDocTypeAndNumberSeries() {
+        when(invoiceRepository.findDetail(ESTIMATE_ID, TENANT_ID)).thenReturn(Optional.of(estimate));
         when(numberGenerator.reserveNextEstimate(TENANT_ID)).thenReturn("EST-2026-0009");
 
         Invoice copy = service.duplicate(ESTIMATE_ID);

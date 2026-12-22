@@ -14,6 +14,7 @@ import java.util.UUID;
 
 public record InvoiceResponse(
         UUID id,
+        @Schema(type = "string", requiredMode = Schema.RequiredMode.REQUIRED) String draftRevision,
         UUID customerId,
         String invoiceNumber,
         DocType docType,
@@ -46,6 +47,7 @@ public record InvoiceResponse(
     public static InvoiceResponse from(Invoice i) {
         return new InvoiceResponse(
                 i.getId(),
+                Long.toString(i.getDraftRevision()),
                 i.getCustomerId(),
                 i.getInvoiceNumber(),
                 i.getDocType(),

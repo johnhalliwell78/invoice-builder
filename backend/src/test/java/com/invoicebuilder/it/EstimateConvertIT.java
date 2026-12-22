@@ -33,6 +33,7 @@ class EstimateConvertIT extends IntegrationTestBase {
         Invoice estimate = createDocument(tenant, customer, DocType.ESTIMATE, "500.00",
                 InvoiceStatus.APPROVED);
 
+        assertThat(estimate.getDraftRevision()).isZero();
         CyclicBarrier start = new CyclicBarrier(2);
         Callable<Boolean> convert = () -> {
             TenantContext.set(tenant.getId());
@@ -68,6 +69,7 @@ class EstimateConvertIT extends IntegrationTestBase {
         var invoices = invoiceRepository.search(tenant.getId(), DocType.INVOICE, null, null, null, null,
                 Pageable.unpaged());
         assertThat(invoices.getTotalElements()).isEqualTo(1);
+        assertThat(invoices.getContent().getFirst().getDraftRevision()).isZero();
         Invoice reloaded = invoiceRepository.findById(estimate.getId()).orElseThrow();
         assertThat(reloaded.getConvertedInvoiceId())
                 .isEqualTo(invoices.getContent().get(0).getId());

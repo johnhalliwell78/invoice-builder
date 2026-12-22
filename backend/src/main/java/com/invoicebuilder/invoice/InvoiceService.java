@@ -112,7 +112,7 @@ public class InvoiceService {
      */
     @Transactional(readOnly = true)
     public byte[] renderPdf(UUID id, String templateOverride) {
-        Invoice invoice = load(id);
+        Invoice invoice = get(id);
         String override = templateOverride == null || templateOverride.isBlank()
                 ? null : requireKnownTemplate(templateOverride.trim());
         Tenant tenant = loadTenant(invoice.getTenantId());
@@ -155,7 +155,8 @@ public class InvoiceService {
 
     @Transactional(readOnly = true)
     public Invoice get(UUID id) {
-        return withLines(load(id));
+        return invoiceRepository.findDetail(id, TenantContext.require())
+                .orElseThrow(() -> new AppException(ErrorCode.INVOICE_NOT_FOUND, "Invoice not found"));
     }
 
     @Transactional
@@ -220,6 +221,7 @@ public class InvoiceService {
             invoice.setTemplate(requireKnownTemplate(request.template().trim()));
         }
 
+        invoice.advanceDraftRevision();
         invoice.clearLineItems();
         applyLineItems(invoice, request.lineItems());
         applyTotals(invoice, request.discountAmount());
@@ -235,7 +237,7 @@ public class InvoiceService {
      */
     @Transactional
     public Invoice duplicate(UUID id) {
-        Invoice source = load(id);
+        Invoice source = get(id);
         if (source.getDocType() == DocType.CREDIT_NOTE) {
             throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,
                     "Create a credit note from the invoice it reduces");

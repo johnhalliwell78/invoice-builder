@@ -21,6 +21,10 @@ public interface InvoiceRepository extends JpaRepository<Invoice, UUID> {
 
     Optional<Invoice> findByIdAndTenantId(UUID id, UUID tenantId);
 
+    // Keep lines and parent in the same PostgreSQL statement snapshot during a replacement.
+    @Query("select distinct i from Invoice i left join fetch i.lineItems where i.id = :id and i.tenantId = :tenantId")
+    Optional<Invoice> findDetail(@Param("id") UUID id, @Param("tenantId") UUID tenantId);
+
     List<Invoice> findByTenantIdAndIdIn(UUID tenantId, Collection<UUID> ids);
 
     /**

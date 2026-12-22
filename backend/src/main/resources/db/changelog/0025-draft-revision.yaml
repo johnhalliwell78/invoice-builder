@@ -1,0 +1,9 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0025-draft-revision
+      author: invoice-builder
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE invoice ADD COLUMN draft_revision BIGINT NOT NULL DEFAULT 0
+                CONSTRAINT ck_invoice_draft_revision CHECK (draft_revision >= 0);

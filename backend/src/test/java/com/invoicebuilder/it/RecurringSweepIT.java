@@ -65,8 +65,10 @@ class RecurringSweepIT extends IntegrationTestBase {
 
         // The healthy schedule's draft survived and is committed.
         assertThat(created).isEqualTo(1);
-        assertThat(invoiceRepository.search(tenant.getId(), DocType.INVOICE, null, null, null, null,
-                org.springframework.data.domain.Pageable.unpaged()).getTotalElements()).isEqualTo(1);
+        var generated = invoiceRepository.search(tenant.getId(), DocType.INVOICE, null, null, null, null,
+                org.springframework.data.domain.Pageable.unpaged());
+        assertThat(generated.getTotalElements()).isEqualTo(1);
+        assertThat(generated.getContent().getFirst().getDraftRevision()).isZero();
 
         // BOTH schedules advanced — the broken one skips its period instead of
         // retry-storming tomorrow.

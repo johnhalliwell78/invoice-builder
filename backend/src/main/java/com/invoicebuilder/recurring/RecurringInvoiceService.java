@@ -83,7 +83,7 @@ public class RecurringInvoiceService {
     @Transactional
     public RecurringInvoiceResponse makeRecurring(UUID invoiceId, MakeRecurringRequest request) {
         UUID tenantId = TenantContext.require();
-        Invoice source = invoiceRepository.findByIdAndTenantId(invoiceId, tenantId)
+        Invoice source = invoiceRepository.findDetail(invoiceId, tenantId)
                 .orElseThrow(() -> new AppException(ErrorCode.INVOICE_NOT_FOUND, "Invoice not found"));
         if (source.getDocType() != DocType.INVOICE) {
             throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,

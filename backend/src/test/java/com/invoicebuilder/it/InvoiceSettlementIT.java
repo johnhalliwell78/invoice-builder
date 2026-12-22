@@ -50,6 +50,7 @@ class InvoiceSettlementIT extends IntegrationTestBase {
         invoiceId = createDocument(tenant, customer, DocType.INVOICE, "100.00", InvoiceStatus.SENT).getId();
         TenantContext.set(tenant.getId());
         noteId = invoiceService.createCreditNote(invoiceId).getId();
+        assertThat(invoiceService.get(noteId).getDraftRevision()).isZero();
         invoiceService.update(noteId, credit(customer.getId(), "EUR"));
     }
 
@@ -88,6 +89,8 @@ class InvoiceSettlementIT extends IntegrationTestBase {
         assertThat(reopened.getPaidAt()).isNull();
         assertThat(reopened.getAmountPaid()).isEqualByComparingTo("75.00");
         assertThat(reopened.getCreditedAmount()).isEqualByComparingTo("20.00");
+        assertThat(invoiceService.get(invoiceId).getDraftRevision()).isZero();
+        assertThat(invoiceService.get(noteId).getDraftRevision()).isOne();
         assertThat(receivables.summary(tenant.getId(), LocalDate.now(), null).get("EUR").open())
                 .isEqualByComparingTo("5.00");
     }

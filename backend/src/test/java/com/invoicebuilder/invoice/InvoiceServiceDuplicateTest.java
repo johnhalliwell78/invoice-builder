@@ -91,7 +91,7 @@ class InvoiceServiceDuplicateTest {
         item.setSortOrder(0);
         source.addLineItem(item);
 
-        when(invoiceRepository.findByIdAndTenantId(INVOICE_ID, TENANT_ID))
+        when(invoiceRepository.findDetail(INVOICE_ID, TENANT_ID))
                 .thenReturn(Optional.of(source));
         when(numberGenerator.reserveNext(TENANT_ID)).thenReturn("INV-2026-0042");
         lenient().when(invoiceRepository.save(any(Invoice.class))).thenAnswer(inv -> inv.getArgument(0));

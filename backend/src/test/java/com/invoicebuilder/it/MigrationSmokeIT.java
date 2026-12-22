@@ -27,6 +27,21 @@ class MigrationSmokeIT extends IntegrationTestBase {
     }
 
     @Test
+    void draftRevisionIsRequiredAndNonNegative() {
+        assertThat(jdbc.queryForObject("""
+                select count(*) from information_schema.columns where table_schema = current_schema()
+                  and table_name = 'invoice' and column_name = 'draft_revision' and data_type = 'bigint'
+                  and is_nullable = 'NO' and column_default = '0'
+                """, Integer.class)).isOne();
+        var tenant = createTenant();
+        var draft = createDocument(tenant, createCustomer(tenant, "Default"),
+                com.invoicebuilder.invoice.DocType.INVOICE, "5", com.invoicebuilder.invoice.InvoiceStatus.DRAFT);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                jdbc.update("update invoice set draft_revision=-1 where id=?", draft.getId()))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
     void invoiceTableCarriesEstimateColumns() {
         Integer count = jdbc.queryForObject("""
                 select count(*) from information_schema.columns

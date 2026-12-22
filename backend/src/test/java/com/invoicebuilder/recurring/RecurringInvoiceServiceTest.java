@@ -120,7 +120,7 @@ class RecurringInvoiceServiceTest {
 
     @Test
     void makeRecurringSnapshotsTheSourceInvoice() {
-        when(invoiceRepository.findByIdAndTenantId(INVOICE_ID, TENANT_ID))
+        when(invoiceRepository.findDetail(INVOICE_ID, TENANT_ID))
                 .thenReturn(Optional.of(sourceInvoice()));
 
         RecurringInvoiceResponse created = service.makeRecurring(INVOICE_ID,
@@ -151,7 +151,7 @@ class RecurringInvoiceServiceTest {
     void makeRecurringRejectsEstimates() {
         Invoice estimate = sourceInvoice();
         estimate.setDocType(DocType.ESTIMATE);
-        when(invoiceRepository.findByIdAndTenantId(INVOICE_ID, TENANT_ID))
+        when(invoiceRepository.findDetail(INVOICE_ID, TENANT_ID))
                 .thenReturn(Optional.of(estimate));
 
         assertThatThrownBy(() -> service.makeRecurring(INVOICE_ID,
@@ -161,7 +161,7 @@ class RecurringInvoiceServiceTest {
 
     @Test
     void makeRecurringKeepsExplicitMonthEndAnchor() {
-        when(invoiceRepository.findByIdAndTenantId(INVOICE_ID, TENANT_ID))
+        when(invoiceRepository.findDetail(INVOICE_ID, TENANT_ID))
                 .thenReturn(Optional.of(sourceInvoice()));
 
         service.makeRecurring(INVOICE_ID,

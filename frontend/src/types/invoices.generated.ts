@@ -226,6 +226,7 @@ export interface components {
             discountAmount?: number;
             /** @enum {string} */
             docType?: "INVOICE" | "ESTIMATE" | "CREDIT_NOTE";
+            draftRevision: string;
             /** Format: date */
             dueDate?: string;
             /** Format: uuid */

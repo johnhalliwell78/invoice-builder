@@ -49,3 +49,5 @@ databaseChangeLog:
       file: db/changelog/0023-webhook.yaml
   - include:
       file: db/changelog/0024-reminder-outbox.yaml
+  - include:
+      file: db/changelog/0025-draft-revision.yaml

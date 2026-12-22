@@ -2,6 +2,7 @@ package com.invoicebuilder.invoice;
 
 import com.invoicebuilder.audit.AuditService;
 import com.invoicebuilder.common.exception.AppException;
+import com.invoicebuilder.common.exception.ErrorCode;
 import com.invoicebuilder.customer.CustomerRepository;
 import com.invoicebuilder.email.EmailService;
 import com.invoicebuilder.invoice.dto.SendInvoiceRequest;
@@ -122,7 +123,7 @@ class InvoiceServiceCreditNoteTest {
         note.setTotal(new BigDecimal(total));
         note.setIssueDate(LocalDate.of(2026, 7, 27));
         note.setDueDate(LocalDate.of(2026, 7, 27));
-        when(invoiceRepository.findByIdAndTenantId(CREDIT_NOTE_ID, TENANT_ID)).thenReturn(Optional.of(note));
+        when(invoiceRepository.findDetail(CREDIT_NOTE_ID, TENANT_ID)).thenReturn(Optional.of(note));
         when(invoiceRepository.findByIdAndTenantIdForUpdate(CREDIT_NOTE_ID, TENANT_ID)).thenReturn(Optional.of(note));
         return note;
     }
@@ -132,7 +133,9 @@ class InvoiceServiceCreditNoteTest {
         Invoice note = creditNoteFor("19.00");
         var skip = new SendInvoiceRequest(null, null, null, null, null, true);
         assertThatThrownBy(() -> service.send(CREDIT_NOTE_ID, skip)).isInstanceOf(AppException.class);
-        assertThatThrownBy(() -> service.duplicate(CREDIT_NOTE_ID)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> service.duplicate(CREDIT_NOTE_ID))
+                .isInstanceOfSatisfying(AppException.class, e ->
+                        assertThat(e.errorCode()).isEqualTo(ErrorCode.INVALID_STATE_TRANSITION));
         assertThat(note.getStatus()).isEqualTo(InvoiceStatus.DRAFT);
         assertThat(note.getPublicToken()).isNull();
         assertThat(invoice.getCreditedAmount()).isZero();
