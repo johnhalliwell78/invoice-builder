@@ -2,13 +2,50 @@
 
 A multi-tenant SaaS invoicing platform for small and medium businesses.
 
+## Try a read-only invoice locally
+
+Run `./docker/demo/local.sh start` with Docker, Compose, OpenSSL, Python 3 and curl available.
+Open [the local recipient view](http://127.0.0.1:18082/i/example-eur-100). A fictional
+€100 invoice has €20 credited and €80 outstanding. No account or payment method is needed.
+Use `./docker/demo/local.sh stop` to stop this demo.
+
+See [setup and optional deployment](docs/demo.md), [the architecture at the start of Phase 4](docs/codebase-snapshot-2026-12-18.md#2-architecture-and-delivery-boundary),
+[the roadmap](docs/superpowers/plans/2026-12-18-phase4-roadmap.md) and [decisions and local verification](docs/phase4-evidence.md).
+
+[Desktop screenshot](docs/images/recipient-desktop.png) · [Mobile screenshot](docs/images/recipient-mobile.png)
+
+## Follow up on unpaid invoices
+
+Sign in to the issuer app and open **Receivables**. Choose a currency, customer and age range.
+Select **Details** for the cash, credits and reminder history or open the invoice to record a
+payment or refund. The [local walkthrough and test results](docs/phase5-evidence.md) use
+synthetic data on a separate disposable stack. The recipient demo stays read-only.
+
+[Desktop view](docs/images/receivables-desktop.png) · [Mobile view](docs/images/receivables-mobile.png) · [Reminder operations](docs/reminder-operations.md) · [Local monitoring](docs/observability.md)
+
+## Compare a bank statement locally
+
+Sign in as an issuer and open **Reports → Cash activity**. Pick up to 31 calendar days.
+Receipts and reversals use their own booking dates. Read the net separately for each currency.
+A fully paid invoice can still have a receipt in the selected period.
+
+Choose a synthetic UTF-8 CSV under **Bank transfer review**. Use the five standard columns or
+select **Map columns** and assign them by hand. **Compare** refreshes the report once.
+The browser worker checks the file locally and explains ties, duplicates and reversals.
+Use **Receipt coverage** to find transfers with no statement line. **Clear** discards the review.
+Nothing is posted to the ledger or saved for a future session.
+
+[Example, limits and local checks](docs/phase6-evidence.md) · [Statement rows](docs/images/cash-activity-en.png) · [Receipt coverage](docs/images/cash-activity-de.png) · [Mobile view](docs/images/cash-activity-fr.png)
+
 ## Tech Stack
 
-- **Frontend:** React 19 + TypeScript + Vite + Tailwind 4 + shadcn/ui + Zustand + TanStack Query
+- **Frontend:** React 19 + TypeScript + Vite + Tailwind 4 + shadcn/ui + Zustand + TanStack Query + TanStack Table v8
+- **Statement review** — Dedicated Web Worker, csv-parse and fast-check for randomized tests.
 - **Backend:** Java 21 + Spring Boot 3.4 + PostgreSQL 16 + Redis 7
 - **Auth:** JWT (access + refresh) + OAuth2 (Google, GitHub)
-- **PDF:** iText 7 Community
-- **Email:** SendGrid (prod) / Mailhog (dev)
+- **PDF:** iText and ZXing
+- **Email** — SendGrid or SMTP, Mailpit in development. The scheduled outbox is opt-in. The demo disables automatic reminders.
+- **Monitoring** — Optional Micrometer, Prometheus and Grafana for the local reminder drill.
 - **Payments:** Stripe Checkout (optional — see [docs/stripe-setup.md](docs/stripe-setup.md))
 - **Integrations:** API keys + signed outbound webhooks (see [docs/integrations.md](docs/integrations.md))
 - **Real-time:** WebSocket (Spring STOMP + SockJS)
@@ -31,6 +68,7 @@ make infra-up
 make backend-run
 
 # 3. Run frontend (port 5173)
+(cd frontend && corepack pnpm install --frozen-lockfile)
 make frontend-run
 ```
 
