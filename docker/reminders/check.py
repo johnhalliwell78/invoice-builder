@@ -20,8 +20,10 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def request(url, token=None, data=None):
+def request(url, token=None, data=None, revision=None):
     headers = {"Content-Type": "application/json"}
+    if revision is not None:
+        headers["X-Draft-Revision"] = revision
     if token:
         headers["Authorization"] = "Bearer " + token
     body = json.dumps(data).encode() if data is not None else None
@@ -29,8 +31,8 @@ def request(url, token=None, data=None):
         return response.read()
 
 
-def api(path, token=None, data=None):
-    return json.loads(request(API + path, token, data))["data"]
+def api(path, token=None, data=None, revision=None):
+    return json.loads(request(API + path, token, data, revision))["data"]
 
 
 def create_overdue():
@@ -55,7 +57,7 @@ def create_overdue():
         "dueDate": str(today - timedelta(days=1)),
         "lineItems": [{"description": "Synthetic work", "unitPrice": "25.00", "quantity": "1"}],
     })
-    sent = api("/invoices/" + invoice["id"] + "/send", token, {"skipEmail": True})
+    sent = api("/invoices/" + invoice["id"] + "/send", token, {"skipEmail": True}, invoice["draftRevision"])
     require(sent["publicToken"], "Initial send did not issue a link")
     return dict(token=token, tenant_id=auth["user"]["tenantId"], invoice_id=invoice["id"], recipient=recipient,
                 public_token=sent["publicToken"], number=sent["invoiceNumber"])

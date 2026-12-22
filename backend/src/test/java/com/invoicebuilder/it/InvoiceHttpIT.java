@@ -142,6 +142,7 @@ class InvoiceHttpIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.data.overpayment").isString())
                 .andExpect(jsonPath("$.data.creditedAmount").isString());
         String sent = mvc.perform(post(url + "/send").header("Authorization", bearer)
+                        .header("X-Draft-Revision", mapper.readTree(created).at("/data/draftRevision").asText())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"skipEmail\":true}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.lineItems[0].description").value("Design"))
@@ -157,6 +158,7 @@ class InvoiceHttpIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.data.content[0].overpayment").isString())
                 .andExpect(jsonPath("$.data.content[0].creditedAmount").isString());
         mvc.perform(get("/api/v1/public/invoices/{token}", token))
+                .andExpect(jsonPath("$.data.draftRevision").doesNotExist())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("VIEWED"))
                 .andExpect(jsonPath("$.data.amountDue").value("100.00"))

@@ -220,7 +220,7 @@ class RecurringInvoiceServiceTest {
         assertThat(request.lineItems()).hasSize(1);
         assertThat(request.lineItems().get(0).unitPrice()).isEqualByComparingTo("800.00");
         assertThat(due.getNextRun()).isEqualTo(LocalDate.of(2026, 8, 22));
-        verify(invoiceService, never()).send(any(), any());
+        verify(invoiceService, never()).send(any(), org.mockito.ArgumentMatchers.anyLong(), any());
     }
 
     @Test
@@ -235,7 +235,7 @@ class RecurringInvoiceServiceTest {
 
         service.generateDueForTenant(TENANT_ID, TODAY);
 
-        verify(invoiceService).send(draftId, null);
+        verify(invoiceService).send(draftId, 0, null);
     }
 
     @Test

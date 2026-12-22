@@ -28,6 +28,10 @@ for (const [path, method] of [
   ['/api/v1/invoices', 'get'],
   ['/api/v1/invoices/{id}', 'get'],
   ['/api/v1/invoices/{id}', 'put'],
+  ['/api/v1/invoices/{id}', 'delete'],
+  ['/api/v1/invoices/{id}/send', 'post'],
+  ['/api/v1/invoices/{id}/issue-credit-note', 'post'],
+  ['/api/v1/invoices/{id}/email-preview', 'get'],
   ['/api/v1/public/invoices/{token}', 'get'],
   ['/api/v1/invoices/preview-totals', 'post'],
 ]) {
@@ -47,6 +51,7 @@ const requiredDecimals = {
   CashEvent: ['amount'],
   CashTotals: ['received', 'reversed', 'net'],
   InvoiceResponse: [...balance, 'draftRevision'],
+  EmailPreviewResponse: ['draftRevision'],
   PublicInvoiceResponse: balance,
   InvoiceListItem: balance,
   PreviewTotals: ['subtotal', 'taxTotal', 'discountAmount', 'total'],

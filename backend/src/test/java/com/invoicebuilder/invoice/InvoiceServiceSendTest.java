@@ -133,7 +133,7 @@ class InvoiceServiceSendTest {
                 "custom@example.com", List.of("cc@example.com"), List.of("bcc@example.com"),
                 "Custom subject", "Custom message", null);
 
-        service.send(INVOICE_ID, request);
+        service.send(INVOICE_ID, 0, request);
 
         ArgumentCaptor<EmailService.EmailMessage> captor =
                 ArgumentCaptor.forClass(EmailService.EmailMessage.class);
@@ -157,7 +157,7 @@ class InvoiceServiceSendTest {
         stubPdf();
         stubDefaultMessages();
 
-        service.send(INVOICE_ID, null);
+        service.send(INVOICE_ID, 0, null);
 
         ArgumentCaptor<EmailService.EmailMessage> captor =
                 ArgumentCaptor.forClass(EmailService.EmailMessage.class);
@@ -172,7 +172,7 @@ class InvoiceServiceSendTest {
         stubInvoiceLookup();
         SendInvoiceRequest request = new SendInvoiceRequest(null, null, null, null, null, true);
 
-        service.send(INVOICE_ID, request);
+        service.send(INVOICE_ID, 0, request);
 
         verifyNoInteractions(emailService);
         assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.SENT);
@@ -185,7 +185,7 @@ class InvoiceServiceSendTest {
         stubDefaultMessages();
         customer.setEmail(null);
 
-        service.send(INVOICE_ID, null);
+        service.send(INVOICE_ID, 0, null);
 
         verifyNoInteractions(emailService);
         assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.SENT);
@@ -196,7 +196,7 @@ class InvoiceServiceSendTest {
         stubInvoiceLookup();
         invoice.setStatus(InvoiceStatus.PAID);
 
-        assertThatThrownBy(() -> service.send(INVOICE_ID, null))
+        assertThatThrownBy(() -> service.send(INVOICE_ID, 0, null))
                 .isInstanceOf(AppException.class);
         verifyNoInteractions(emailService);
     }

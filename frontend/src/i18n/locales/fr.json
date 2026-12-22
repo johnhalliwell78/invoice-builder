@@ -20,7 +20,12 @@
   "draftEditor": {
     "changed": "Ce brouillon a changé. Vos modifications sont conservées ici.",
     "discard": "Abandonner mes modifications et recharger",
-    "exhausted": "La limite de versions de ce brouillon est atteinte. Vous pouvez encore vérifier vos modifications."
+    "exhausted": "La limite de versions de ce brouillon est atteinte. Vous pouvez encore vérifier vos modifications.",
+    "reviewAction": "Ce brouillon a changé. Vérifiez la dernière version avant de réessayer.",
+    "unknownAction": "Résultat non confirmé. Vérifiez le document et l’historique des envois avant de réessayer.",
+    "previewError": "Aperçu de l’e-mail indisponible. Fermez cette fenêtre et réessayez.",
+    "refresh": "Recharger le document",
+    "offline": "Vous êtes hors ligne. Rien n’a été envoyé. Reconnectez-vous et vérifiez le brouillon avant de réessayer."
   },
   "receivables": {
     "legacyBalance": "Vérifiez le code de devise « {{code}} ». Ces montants sont séparés du tableau. Solde {{open}}, dont {{pastDue}} en retard.",

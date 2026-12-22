@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 
@@ -25,6 +25,7 @@ import { getEmailPreview, resendInvoice, sendInvoice } from '@/api/invoices';
 import { SendInvoiceDialog } from './SendInvoiceDialog';
 
 const PREVIEW = {
+  draftRevision: '2',
   recipientEmail: 'billing@widget.example',
   subject: 'Invoice INV-1 from Acme',
   body: 'Hi, please find your invoice attached.',
@@ -39,6 +40,7 @@ function renderDialog(props: Partial<Parameters<typeof SendInvoiceDialog>[0]> = 
     <SendInvoiceDialog
       open
       onClose={() => undefined}
+      draftRevision="2"
       invoiceId="inv-1"
       invoiceNumber="INV-1"
       defaultRecipient={null}
@@ -56,6 +58,94 @@ beforeEach(() => {
 });
 
 describe('SendInvoiceDialog', () => {
+  it('keeps typed overrides when the matching preview arrives late', async () => {
+    let resolve!: (value: typeof PREVIEW) => void;
+    vi.mocked(getEmailPreview).mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    const user = userEvent.setup();
+    renderDialog();
+    const submit = screen.getByRole('button', { name: 'Send' });
+    expect(submit).toBeDisabled();
+    await user.type(screen.getByLabelText(/Recipient/), 'override@example.test');
+    await user.type(screen.getByLabelText('Subject'), 'Custom subject');
+    await user.type(screen.getByLabelText('CC'), 'cc@example.test');
+    resolve(PREVIEW);
+    await screen.findByDisplayValue(PREVIEW.body);
+    expect(screen.getByLabelText(/Recipient/)).toHaveValue('override@example.test');
+    expect(screen.getByLabelText('Subject')).toHaveValue('Custom subject');
+    expect(screen.getByLabelText('CC')).toHaveValue('cc@example.test');
+    expect(submit).toBeEnabled();
+  });
+
+  it('does not send to a removed address when the fresh preview has no recipient', async () => {
+    const user = userEvent.setup();
+    vi.mocked(getEmailPreview).mockResolvedValueOnce({ ...PREVIEW, recipientEmail: null });
+    renderDialog({ defaultRecipient: 'obsolete@example.test' });
+    await screen.findByDisplayValue(PREVIEW.subject);
+    expect(document.querySelector('#send-recipient')).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(sendInvoice).not.toHaveBeenCalled();
+  });
+
+  it('blocks a mismatched preview and never sends using its newer revision', async () => {
+    vi.mocked(getEmailPreview).mockResolvedValueOnce({ ...PREVIEW, draftRevision: '3' });
+    renderDialog();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/review/i);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(sendInvoice).not.toHaveBeenCalled();
+  });
+
+  it('pins the opening revision while the surrounding detail refreshes', async () => {
+    const view = renderDialog();
+    await screen.findByDisplayValue(PREVIEW.subject);
+    view.rerender(
+      <SendInvoiceDialog open invoiceId="inv-1" invoiceNumber="INV-1" draftRevision="3"
+        onClose={() => undefined} defaultRecipient={null} />,
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(/review/i);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(sendInvoice).not.toHaveBeenCalled();
+  });
+
+  it('does not retry after a conflict and keeps the email for review', async () => {
+    vi.mocked(sendInvoice).mockRejectedValueOnce({
+      isAxiosError: true, response: { status: 409, data: { code: 'DRAFT_REVISION_CONFLICT' } },
+    });
+    const user = userEvent.setup();
+    renderDialog();
+    await screen.findByDisplayValue(PREVIEW.subject);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/review/i);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.getByDisplayValue(PREVIEW.subject)).toBeInTheDocument();
+    expect(sendInvoice).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an offline attempt immediately without queuing delivery on reconnect', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await screen.findByDisplayValue(PREVIEW.subject);
+    try {
+      onlineManager.setOnline(false);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/offline/i);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(sendInvoice).not.toHaveBeenCalled();
+  });
+
+  it('requires a fresh review after an ambiguous delivery failure', async () => {
+    vi.mocked(sendInvoice).mockRejectedValueOnce({ isAxiosError: true, response: { status: 502 } });
+    const user = userEvent.setup();
+    renderDialog();
+    await screen.findByDisplayValue(PREVIEW.subject);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/unconfirmed/i);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(sendInvoice).toHaveBeenCalledTimes(1);
+  });
+
   it('prefills recipient, subject, and message from the email preview', async () => {
     renderDialog();
     expect(await screen.findByDisplayValue('Invoice INV-1 from Acme')).toBeInTheDocument();
@@ -85,7 +175,7 @@ describe('SendInvoiceDialog', () => {
 
     await waitFor(() =>
       expect(sendInvoice).toHaveBeenCalledWith(
-        'inv-1',
+        'inv-1', '2',
         expect.objectContaining({
           recipientEmail: 'billing@widget.example',
           cc: ['a@x.io', 'b@x.io'],

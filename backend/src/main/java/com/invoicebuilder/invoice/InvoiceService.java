@@ -421,13 +421,14 @@ public class InvoiceService {
      * so an invoice written off by credit must never look like income.</p>
      */
     @Transactional
-    public Invoice issueCreditNote(UUID creditNoteId) {
+    public Invoice issueCreditNote(UUID creditNoteId, long expectedRevision) {
         // Always lock the note first. A second issue or concurrent edit must see its final state.
         Invoice note = lock(creditNoteId);
         if (note.getDocType() != DocType.CREDIT_NOTE || note.getCreditedInvoiceId() == null) {
             throw new AppException(ErrorCode.INVALID_STATE_TRANSITION, "Not a linked credit note");
         }
         note.getStatus().requireTransition(DocType.CREDIT_NOTE, InvoiceStatus.SENT);
+        DraftRevision.require(note, expectedRevision);
 
         Invoice invoice = lock(note.getCreditedInvoiceId());
         requireCreditable(invoice);
@@ -472,23 +473,25 @@ public class InvoiceService {
     }
 
     @Transactional
-    public void delete(UUID id) {
+    public void delete(UUID id, long expectedRevision) {
         Invoice invoice = lock(id);
         if (!invoice.getStatus().isEditable()) {
             throw new AppException(ErrorCode.INVOICE_NOT_EDITABLE,
                     "Only DRAFT invoices can be deleted");
         }
+        DraftRevision.require(invoice, expectedRevision);
         auditInvoice(invoice, AuditAction.DELETE, null);
         invoiceRepository.delete(invoice);
     }
 
     @Transactional
-    public Invoice send(UUID id, SendInvoiceRequest request) {
+    public Invoice send(UUID id, long expectedRevision, SendInvoiceRequest request) {
         Invoice invoice = lock(id);
         if (invoice.getDocType() == DocType.CREDIT_NOTE) {
             throw new AppException(ErrorCode.INVALID_STATE_TRANSITION, "Issue a credit note to apply it");
         }
         invoice.getStatus().requireTransition(invoice.getDocType(), InvoiceStatus.SENT);
+        DraftRevision.require(invoice, expectedRevision);
         invoice.setStatus(InvoiceStatus.SENT);
         invoice.setSentAt(OffsetDateTime.now(clock));
         if (invoice.getPublicToken() == null) {
@@ -504,7 +507,7 @@ public class InvoiceService {
     }
 
     /** Resolved email content — what will actually be sent for this invoice. */
-    public record EmailPreview(String recipientEmail, String subject, String body) {
+    public record EmailPreview(String recipientEmail, String subject, String body, String draftRevision) {
     }
 
     @Transactional(readOnly = true)
@@ -543,7 +546,7 @@ public class InvoiceService {
                 : messages.getMessage(keyPrefix + ".bodyDefault",
                         new Object[]{invoice.getInvoiceNumber(), invoice.getDueDate(), tenant.getName()},
                         locale);
-        return new EmailPreview(recipient, subject, body);
+        return new EmailPreview(recipient, subject, body, Long.toString(invoice.getDraftRevision()));
     }
 
     /**

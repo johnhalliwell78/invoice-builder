@@ -65,6 +65,7 @@ export interface SendInvoicePayload {
 }
 
 export interface EmailPreview {
+  draftRevision: string;
   recipientEmail: string | null;
   subject: string;
   body: string;
@@ -158,8 +159,8 @@ export async function updateInvoice(id: string, draftRevision: string, payload: 
   return checkedDetail(res.data.data);
 }
 
-export async function deleteInvoice(id: string): Promise<void> {
-  await api.delete(`/api/v1/invoices/${id}`);
+export async function deleteInvoice(id: string, draftRevision: string): Promise<void> {
+  await api.delete(`/api/v1/invoices/${id}`, draftHeaders(draftRevision));
 }
 
 export async function duplicateInvoice(id: string): Promise<Invoice> {
@@ -167,13 +168,14 @@ export async function duplicateInvoice(id: string): Promise<Invoice> {
   return checkedDetail(res.data.data);
 }
 
-export async function sendInvoice(id: string, payload?: SendInvoicePayload): Promise<Invoice> {
-  const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/send`, payload ?? {});
+export async function sendInvoice(id: string, draftRevision: string, payload?: SendInvoicePayload): Promise<Invoice> {
+  const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/send`, payload ?? {}, draftHeaders(draftRevision));
   return checkedDetail(res.data.data);
 }
 
-export async function getEmailPreview(id: string): Promise<EmailPreview> {
-  const res = await api.get<ApiEnvelope<EmailPreview>>(`/api/v1/invoices/${id}/email-preview`);
+export async function getEmailPreview(id: string, signal?: AbortSignal): Promise<EmailPreview> {
+  const res = await api.get<ApiEnvelope<EmailPreview>>(`/api/v1/invoices/${id}/email-preview`, { signal });
+  revision.parse(res.data.data.draftRevision);
   return res.data.data;
 }
 
@@ -224,8 +226,8 @@ export async function createCreditNote(id: string): Promise<Invoice> {
   return checkedDetail(res.data.data);
 }
 
-export async function issueCreditNote(id: string): Promise<Invoice> {
-  const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/issue-credit-note`);
+export async function issueCreditNote(id: string, draftRevision: string): Promise<Invoice> {
+  const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/issue-credit-note`, undefined, draftHeaders(draftRevision));
   return checkedDetail(res.data.data);
 }
 

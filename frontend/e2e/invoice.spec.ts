@@ -15,6 +15,7 @@ test('smoke: fresh detail, keyboard send, Mailpit PDF and isolated recipient', a
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   await page.keyboard.press('Shift+Tab');
   await expect(dialog.getByRole('button', { name: 'Send', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
@@ -116,7 +117,7 @@ for (const creditFirst of [true, false]) {
     browser,
   }) => {
     const data = await fixture(request);
-    const sent = await data.post<Invoice>(data.path + '/send', { skipEmail: true });
+    const sent = await data.post<Invoice>(data.path + '/send', { skipEmail: true }, data.draft.draftRevision);
     await page.goto(data.path);
     await login(page, data.email);
     await expect(balance(page)).toHaveText('€100.00');
@@ -211,7 +212,7 @@ test('performance: navigation to visible recipient balance, five cold browser co
   browser,
 }) => {
   const data = await fixture(request);
-  const invoice = await data.post<Invoice>(data.path + '/send', { skipEmail: true });
+  const invoice = await data.post<Invoice>(data.path + '/send', { skipEmail: true }, data.draft.draftRevision);
   const url = web + '/i/' + invoice.publicToken;
   // Make the first-view write and lazy route warm-up identical for every measured run.
   const warm = await browser.newPage();

@@ -132,7 +132,7 @@ class InvoiceServiceCreditNoteTest {
     void onlyTheIssueActionCanPublishALinkedNote() {
         Invoice note = creditNoteFor("19.00");
         var skip = new SendInvoiceRequest(null, null, null, null, null, true);
-        assertThatThrownBy(() -> service.send(CREDIT_NOTE_ID, skip)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> service.send(CREDIT_NOTE_ID, 0, skip)).isInstanceOf(AppException.class);
         assertThatThrownBy(() -> service.duplicate(CREDIT_NOTE_ID))
                 .isInstanceOfSatisfying(AppException.class, e ->
                         assertThat(e.errorCode()).isEqualTo(ErrorCode.INVALID_STATE_TRANSITION));
@@ -145,13 +145,13 @@ class InvoiceServiceCreditNoteTest {
     void issueRechecksStoredDetailsAndSourceStateUnderLock() {
         Invoice note = creditNoteFor("19.00");
         note.setCurrency("USD");
-        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID, 0)).isInstanceOf(AppException.class);
         note.setCurrency("EUR");
         note.setCustomerId(UUID.randomUUID());
-        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID, 0)).isInstanceOf(AppException.class);
         note.setCustomerId(CUSTOMER_ID);
         invoice.setStatus(InvoiceStatus.CANCELLED);
-        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID, 0)).isInstanceOf(AppException.class);
         assertThatThrownBy(() -> service.createCreditNote(INVOICE_ID)).isInstanceOf(AppException.class);
         assertThat(invoice.getCreditedAmount()).isZero();
         assertThat(note.getStatus()).isEqualTo(InvoiceStatus.DRAFT);
@@ -167,7 +167,7 @@ class InvoiceServiceCreditNoteTest {
     @Test
     void zeroCreditCannotBeIssued() {
         creditNoteFor("0.00");
-        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID, 0)).isInstanceOf(AppException.class);
     }
 
     @Test
@@ -211,7 +211,7 @@ class InvoiceServiceCreditNoteTest {
     void issuingAFullCreditNoteSettlesTheInvoiceWithoutClaimingRevenue() {
         creditNoteFor("119.00");
 
-        service.issueCreditNote(CREDIT_NOTE_ID);
+        service.issueCreditNote(CREDIT_NOTE_ID, 0);
 
         assertThat(invoice.getCreditedAmount()).isEqualByComparingTo("119.00");
         assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.PAID);
@@ -225,7 +225,7 @@ class InvoiceServiceCreditNoteTest {
     void aPartialCreditNoteLeavesTheInvoiceOpenForTheRemainder() {
         creditNoteFor("19.00");
 
-        service.issueCreditNote(CREDIT_NOTE_ID);
+        service.issueCreditNote(CREDIT_NOTE_ID, 0);
 
         assertThat(invoice.getCreditedAmount()).isEqualByComparingTo("19.00");
         assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.SENT);
@@ -236,7 +236,7 @@ class InvoiceServiceCreditNoteTest {
         invoice.setAmountPaid(new BigDecimal("100.00"));
         creditNoteFor("19.00");
 
-        service.issueCreditNote(CREDIT_NOTE_ID);
+        service.issueCreditNote(CREDIT_NOTE_ID, 0);
 
         assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.PAID);
         // Money really was received here, so the timestamp is set.
@@ -246,10 +246,10 @@ class InvoiceServiceCreditNoteTest {
     @Test
     void issuingTheSameCreditNoteTwiceCannotDoubleCredit() {
         Invoice note = creditNoteFor("119.00");
-        service.issueCreditNote(CREDIT_NOTE_ID);
+        service.issueCreditNote(CREDIT_NOTE_ID, 0);
         note.setStatus(InvoiceStatus.SENT);
 
-        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID, 0)).isInstanceOf(AppException.class);
         assertThat(invoice.getCreditedAmount()).isEqualByComparingTo("119.00");
     }
 
@@ -257,7 +257,7 @@ class InvoiceServiceCreditNoteTest {
     void creditNotesCannotExceedWhatIsStillOwed() {
         creditNoteFor("500.00");
 
-        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID, 0)).isInstanceOf(AppException.class);
     }
 
     // ---------- cancellation guard ----------

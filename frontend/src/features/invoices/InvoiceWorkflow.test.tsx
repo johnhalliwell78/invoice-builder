@@ -14,6 +14,7 @@ vi.mock('@/api/invoices', async (original) => ({
   ...await original<typeof api>(),
   getInvoice: vi.fn(),
   listInvoices: vi.fn(),
+  getEmailPreview: vi.fn(),
   listPayments: vi.fn(),
   listReversals: vi.fn(),
   listReminders: vi.fn(),
@@ -117,6 +118,26 @@ describe('invoice settlement', () => {
     expect(client.getQueryState(['dashboard'])?.isInvalidated).toBe(true);
     expect(client.getQueryState(['reports', 'tax-summary'])?.isInvalidated).toBe(true);
     expect(client.getQueryState(['audit', 'Invoice', 'i1'])?.dataUpdateCount).toBeGreaterThan(auditBefore ?? 0);
+  });
+
+  it('keeps a typed message and blocks send after a failed detail refresh', async () => {
+    const draft = { ...invoice, status: 'DRAFT' as const };
+    vi.mocked(api.getInvoice).mockResolvedValue(draft);
+    vi.mocked(api.getEmailPreview).mockResolvedValue({
+      draftRevision: '0', subject: 'Original', body: 'Body', recipientEmail: 'billing@example.test',
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = open('/invoices/i1', client);
+    await user.click(await screen.findByRole('button', { name: 'Send' }));
+    await user.type(await screen.findByDisplayValue('Original'), ' custom');
+    vi.mocked(api.getInvoice).mockRejectedValueOnce(new Error('Network'));
+    const refresh = () => client.refetchQueries({ queryKey: ['invoices', 'detail', 'i1'] });
+    await act(async () => { await refresh(); });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/review/i);
+    vi.mocked(api.getInvoice).mockResolvedValue({ ...draft, draftRevision: '1' });
+    await act(async () => { await refresh(); });
+    expect(screen.getByDisplayValue('Original custom')).toBeInTheDocument();
+    expect(document.querySelector('[form="send-invoice-form"]')).toBeDisabled();
   });
 
   it('prevents refunds above the unreversed amount', async () => {

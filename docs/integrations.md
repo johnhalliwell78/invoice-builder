@@ -19,6 +19,54 @@ curl -H "X-API-Key: ib_..." https://your-host/api/v1/invoices
 - `last used` is recorded at 5-minute resolution — enough to spot dead keys
   without turning every API call into a database write.
 
+## Draft writes with an API key or bearer token
+
+Read `GET /api/v1/invoices/{id}` and keep `data.draftRevision` **as a string**
+alongside the exact document you reviewed. The list and the anonymous view omit
+this value. A new draft starts at `"0"`. Every successful replacement, including
+a line-only edit or a no-op, returns the next revision. A status or payment
+change leaves this counter unchanged.
+
+Supply one `X-Draft-Revision` header for these requests under `/api/v1/invoices/{id}`.
+
+| Method | Suffix | Use the revision from |
+| --- | --- | --- |
+| PUT | none | The editable detail used to prepare the full body |
+| DELETE | none | The document shown for confirmation |
+| POST | `/send` | The reviewed detail, including when `skipEmail` is true |
+| POST | `/issue-credit-note` | The reviewed credit note itself |
+
+The authenticated `GET /email-preview` also returns `data.draftRevision`.
+Check that it matches the detail before confirming Send. Check the email
+and customer defaults separately. Resend and the creation of a copy or
+recurring template keep their existing contracts. Copies use saved data.
+
+For example, after viewing revision `"3"` locally, save the reviewed body,
+read back the returned detail and check that revision `"4"` is ready to send.
+
+```sh
+curl --fail-with-body -X PUT "$API/invoices/$ID" \
+  -H "X-API-Key: $API_KEY" -H 'X-Draft-Revision: 3' \
+  -H 'Content-Type: application/json' --data-binary @reviewed.json
+# Separate, explicit confirmation after reviewing the replacement
+curl --fail-with-body -X POST "$API/invoices/$ID/send" \
+  -H "X-API-Key: $API_KEY" -H 'X-Draft-Revision: 4' \
+  -H 'Content-Type: application/json' -d '{"skipEmail":true}'
+```
+
+- `400 INVALID_DRAFT_REVISION` means the value was missing or malformed. Use
+  a single ASCII decimal from `0` through `9223372036854775807` without
+  padding, sign or separators. Upgrade clients together before enabling writes.
+- `409 DRAFT_REVISION_CONFLICT` means someone saved first. Preserve your input,
+  fetch the detail again, reconcile the versions and ask for confirmation.
+  Never substitute a newer number into an old command automatically.
+- `409 DRAFT_REVISION_EXHAUSTED` stops replacements permanently for this
+  document. A closed draft or ineligible credit can also return a separate
+  state conflict. Missing and out-of-scope IDs both return 404.
+- If a reply is lost, read back the status and inspect delivery history before
+  acting again. A revision check cannot guarantee exactly-once email delivery.
+  A separate balance check runs under lock before a credit is issued.
+
 ## Outbound webhooks
 
 Register an endpoint under **Settings → Webhooks** and pick the events you

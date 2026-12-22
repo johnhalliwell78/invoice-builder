@@ -69,6 +69,7 @@ export function useCreateInvoice() {
 export function useUpdateInvoice(id: string) {
   const qc = useQueryClient();
   return useSessionMutation({
+    draft: true,
     mutationFn: ({ draftRevision, payload }: { draftRevision: string; payload: InvoicePayload }) =>
       updateInvoice(id, draftRevision, payload),
     onSuccess: () => invalidateDocuments(qc),
@@ -83,10 +84,13 @@ export function useDuplicateInvoice() {
   });
 }
 
+type DraftTarget = { id: string; draftRevision: string };
+
 export function useDeleteInvoice() {
   const qc = useQueryClient();
   return useSessionMutation({
-    mutationFn: (id: string) => deleteInvoice(id),
+    draft: true,
+    mutationFn: ({ id, draftRevision }: DraftTarget) => deleteInvoice(id, draftRevision),
     onSuccess: () => invalidateDocuments(qc),
   });
 }
@@ -94,17 +98,19 @@ export function useDeleteInvoice() {
 export function useSendInvoice() {
   const qc = useQueryClient();
   return useSessionMutation({
-    mutationFn: (args: { id: string; payload?: SendInvoicePayload }) =>
-      sendInvoice(args.id, args.payload),
+    draft: true,
+    mutationFn: (args: DraftTarget & { payload?: SendInvoicePayload }) =>
+      sendInvoice(args.id, args.draftRevision, args.payload),
     onSuccess: () => invalidateDocuments(qc),
   });
 }
 
-export function useEmailPreview(id: string, enabled: boolean) {
+export function useEmailPreview(id: string, draftRevision: string) {
   return useQuery({
-    queryKey: [...KEY, 'email-preview', id],
-    queryFn: () => getEmailPreview(id),
-    enabled,
+    queryKey: [...KEY, 'email-preview', id, draftRevision],
+    queryFn: ({ signal }) => getEmailPreview(id, signal),
+    refetchOnMount: 'always',
+    retry: false,
   });
 }
 
@@ -206,7 +212,8 @@ export function useCreateCreditNote() {
 export function useIssueCreditNote() {
   const qc = useQueryClient();
   return useSessionMutation({
-    mutationFn: (id: string) => issueCreditNote(id),
+    draft: true,
+    mutationFn: ({ id, draftRevision }: DraftTarget) => issueCreditNote(id, draftRevision),
     onSuccess: () => invalidateDocuments(qc),
   });
 }

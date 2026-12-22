@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { api, button, fixture, login } from './fixtures.ts';
+import { api, button, fixture, login, mailpit } from './fixtures.ts';
 
 test('two tabs: a stale note cannot roll the corrected amounts back', async ({ page, context, request }) => {
   const account = await fixture(request);
@@ -44,4 +44,59 @@ test('two tabs: a stale note cannot roll the corrected amounts back', async ({ p
   await expect(other.getByLabel('Unit price 1', { exact: true })).toHaveValue(/^60(?:\.00?)?$/);
   await expect(other.locator('#invoice-notes')).toHaveValue('');
   expect(attempts).toHaveLength(2);
+});
+
+test('stale Send sends nothing, fresh confirmation sends exactly once', async ({ page, request, context }) => {
+  const a = await fixture(request);
+  const b = await fixture(request);
+  const second = await context.newPage();
+  await second.goto('/login');
+  await expect(second.getByLabel('Password', { exact: true })).toBeVisible();
+  const attempts: string[] = [];
+  const sendUrl = api + a.path + '/send';
+  page.on('request', r => {
+    if (r.method() === 'POST' && r.url() === sendUrl) attempts.push(r.headers()['x-draft-revision']);
+  });
+  const count = async () => {
+    const res = await request.get(mailpit + '/search', { params: { query: 'to:' + a.recipient } });
+    expect(res.ok()).toBeTruthy();
+    return ((await res.json()) as { messages: object[] }).messages.length;
+  };
+  await page.goto('/login');
+  await login(page, a.email);
+  await page.goto(a.path);
+  await button(page, 'Send').click();
+  const dialog = page.getByRole('dialog');
+  const send = dialog.getByRole('button', { name: 'Send', exact: true });
+  await expect(send).toBeEnabled();
+  await dialog.locator('#send-subject').fill('Keep for manual review');
+  const update = await request.put(api + a.path, {
+    headers: { ...a.headers, 'X-Draft-Revision': a.draft.draftRevision },
+    data: {
+      customerId: a.customerId, currency: 'EUR', issueDate: '2026-12-18', dueDate: '2030-01-01',
+      lineItems: [{ description: 'Corrected price', quantity: '1', unitPrice: '120' }],
+    },
+  });
+  expect(update.status()).toBe(200);
+  const rejected = page.waitForResponse(r => r.url() === sendUrl && r.request().method() === 'POST');
+  await send.click();
+  expect((await rejected).status()).toBe(409);
+  await expect(dialog.getByRole('alert')).toContainText('Review');
+  await expect(dialog.locator('#send-subject')).toHaveValue('Keep for manual review');
+  await expect(send).toBeDisabled();
+  expect(await count()).toBe(0);
+  expect((await a.read()).status).toBe('DRAFT');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await login(second, b.email);
+  await expect(button(page, 'Send')).toBeDisabled();
+  await expect(button(page, 'Reload document')).toBeFocused();
+  await button(page, 'Reload document').click();
+  await expect(page.getByText('Corrected price')).toBeVisible();
+  await button(page, 'Send').click();
+  await send.click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(count).toBe(1);
+  expect((await a.read()).status).toBe('SENT');
+  expect(attempts).toEqual(['0', '1']);
 });

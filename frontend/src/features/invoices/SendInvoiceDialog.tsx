@@ -1,4 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { isCancel } from 'axios';
+import { draftActionError, type DraftActionError } from './draftAction';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -33,15 +35,10 @@ const schema = z
   });
 type FormValues = z.infer<typeof schema>;
 
-export function SendInvoiceDialog({
-  open,
-  onClose,
-  invoiceId,
-  invoiceNumber,
-  defaultRecipient,
-  mode = 'send',
-  onSent,
-}: {
+interface Props {
+  draftRevision: string;
+  editable?: boolean;
+  onReview?: (message: DraftActionError) => void;
   open: boolean;
   onClose: () => void;
   invoiceId: string;
@@ -49,36 +46,70 @@ export function SendInvoiceDialog({
   defaultRecipient: string | null;
   mode?: 'send' | 'resend';
   onSent?: () => void;
-}) {
+}
+
+export function SendInvoiceDialog(props: Props) {
+  return props.open ? <OpenDialog key={props.invoiceId + props.mode} {...props} /> : null;
+}
+
+function OpenDialog({
+  open, onClose, invoiceId, invoiceNumber, defaultRecipient, mode = 'send', onSent,
+  draftRevision, editable = true, onReview,
+}: Props) {
   const { t } = useTranslation();
   const send = useSendInvoice();
   const resend = useResendInvoice();
-  const preview = useEmailPreview(invoiceId, open);
   const isResend = mode === 'resend';
+  const [opening] = useState({ draftRevision });
+  const touched = useRef(new Set<string>());
+  const alert = useRef<HTMLParagraphElement>(null);
+  const preview = useEmailPreview(invoiceId, opening.draftRevision);
+  const [problem, setProblem] = useState<DraftActionError>();
+  const [initialized, setInitialized] = useState(false);
+  const sending = useRef(false);
+  const fresh = preview.isFetchedAfterMount && preview.isSuccess ? preview.data : undefined;
+  const stale = !isResend && (!editable || draftRevision !== opening.draftRevision ||
+    (fresh && fresh.draftRevision !== opening.draftRevision));
+  const notice = problem ?? (stale ? 'draftEditor.reviewAction' :
+    preview.isError ? 'draftEditor.previewError' : undefined);
+  const ready = isResend || (!!fresh && initialized && !notice);
 
   const {
     register,
     handleSubmit,
-    reset,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { recipient: defaultRecipient ?? '', cc: '', bcc: '', subject: '', message: '' },
+    defaultValues: { recipient: isResend ? defaultRecipient ?? '' : '', cc: '', bcc: '', subject: '', message: '' },
   });
 
-  // Prefill with the exact email the backend would send, once the preview loads.
+  useEffect(() => { if (notice) alert.current?.focus(); }, [notice]);
+
+  // A cached or late preview must never overwrite a hand-typed override.
   useEffect(() => {
-    if (!open) return;
-    reset({
-      recipient: defaultRecipient ?? preview.data?.recipientEmail ?? '',
-      cc: '',
-      bcc: '',
-      subject: preview.data?.subject ?? '',
-      message: preview.data?.body ?? '',
-    });
-  }, [open, defaultRecipient, preview.data, reset]);
+    if (stale) {
+      setProblem(previous => previous ?? 'draftEditor.reviewAction');
+      return;
+    }
+    if (!fresh || initialized) return;
+    if (!touched.current.has('recipient')) {
+      setValue('recipient', fresh.recipientEmail ?? '');
+    }
+    if (!touched.current.has('subject')) setValue('subject', fresh.subject ?? '');
+    if (!touched.current.has('message')) setValue('message', fresh.body ?? '');
+    setInitialized(true);
+  }, [fresh, stale, initialized, setValue]);
+
+  function close() {
+    if (sending.current || isSubmitting) return;
+    if (problem) onReview?.(problem);
+    onClose();
+  }
 
   async function onSubmit(values: FormValues) {
+    if (!ready || sending.current) return;
+    sending.current = true;
     const cc = parseEmailList(values.cc ?? '');
     const bcc = parseEmailList(values.bcc ?? '');
     const payload: SendInvoicePayload = {
@@ -93,29 +124,34 @@ export function SendInvoiceDialog({
         await resend.mutateAsync({ id: invoiceId, payload });
         toast.success(t('invoices.resent'));
       } else {
-        await send.mutateAsync({ id: invoiceId, payload });
+        await send.mutateAsync({ id: invoiceId, draftRevision: opening.draftRevision, payload });
         toast.success(t('invoices.sent'));
       }
       onSent?.();
       onClose();
     } catch (err) {
-      toastApiError(err, t('auth.errors.default'));
+      if (isCancel(err)) return;
+      const issue = isResend ? undefined : draftActionError(err);
+      if (issue) setProblem(issue);
+      else toastApiError(err, t('auth.errors.default'));
+    } finally {
+      sending.current = false;
     }
   }
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={close}
       title={t(isResend ? 'invoices.resendTitle' : 'invoices.sendTitle', { number: invoiceNumber })}
       description={t(isResend ? 'invoices.resendSubtitle' : 'invoices.sendSubtitle')}
       size="lg"
       footer={
         <>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={close} disabled={isSubmitting}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" form="send-invoice-form" disabled={isSubmitting}>
+          <Button type="submit" form="send-invoice-form" disabled={isSubmitting || !ready}>
             <Send className="mr-2 h-4 w-4" />
             {isSubmitting
               ? t('invoices.sending')
@@ -124,8 +160,15 @@ export function SendInvoiceDialog({
         </>
       }
     >
+      {notice && <p ref={alert} tabIndex={-1} role="alert" className="mb-3 text-sm text-destructive">{t(notice)}</p>}
       <form
         id="send-invoice-form"
+        onChangeCapture={event => {
+          const field = event.target;
+          if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+            touched.current.add(field.name);
+          }
+        }}
         className="space-y-4"
         onSubmit={(e) => void handleSubmit(onSubmit)(e)}
         noValidate

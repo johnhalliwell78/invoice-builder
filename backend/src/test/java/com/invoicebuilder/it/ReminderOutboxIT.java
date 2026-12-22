@@ -82,7 +82,7 @@ class ReminderOutboxIT extends IntegrationTestBase {
     void simultaneousSweepsAfterSkippedInitialEmailProduceOneIntentWithoutTransport() throws Exception {
         var draft = due(InvoiceStatus.DRAFT);
         TenantContext.set(tenant.getId());
-        invoiceService.send(draft.getId(), new SendInvoiceRequest(null, null, null, null, null, true));
+        invoiceService.send(draft.getId(), draft.getDraftRevision(), new SendInvoiceRequest(null, null, null, null, null, true));
         var together = new CyclicBarrier(2);
         try (var workers = Executors.newFixedThreadPool(2)) {
             var other = workers.submit(() -> {

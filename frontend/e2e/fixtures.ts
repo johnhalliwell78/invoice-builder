@@ -38,8 +38,10 @@ export async function fixture(
     data: { accessToken },
   } = (await auth.json()) as { data: { accessToken: string } };
   const headers = { Authorization: `Bearer ${accessToken}` };
-  async function post<T>(path: string, data: object) {
-    const res = await request.post(api + path, { data, headers });
+  async function post<T>(path: string, data: object, revision?: string) {
+    const res = await request.post(api + path, {
+      data, headers: revision === undefined ? headers : { ...headers, 'X-Draft-Revision': revision },
+    });
     expect(res.status(), path).toBeLessThan(300);
     return ((await res.json()) as { data: T }).data;
   }
@@ -115,16 +117,17 @@ export async function seed(request: APIRequestContext) {
   const update = async (url: string, draft: Invoice, data: ReturnType<typeof doc>) => {
     const res = await request.put(api + url, { data, headers: { ...headers, 'X-Draft-Revision': draft.draftRevision } });
     expect(res.status(), url).toBe(200);
+    return ((await res.json()) as { data: Invoice }).data;
   };
-  await update(path, account.draft, doc('EUR', 31, '100.00'));
-  const invoice = await post<Invoice>(path + '/send', { skipEmail: true });
+  const edited = await update(path, account.draft, doc('EUR', 31, '100.00'));
+  const invoice = await post<Invoice>(path + '/send', { skipEmail: true }, edited.draftRevision);
   const note = await post<Invoice>(path + '/credit-note', {});
-  await update('/invoices/' + note.id, note, doc('EUR', 0, '20.00'));
-  await post('/invoices/' + note.id + '/issue-credit-note', {});
+  const reviewed = await update('/invoices/' + note.id, note, doc('EUR', 0, '20.00'));
+  await post('/invoices/' + note.id + '/issue-credit-note', {}, reviewed.draftRevision);
   await post(path + '/payments', { amount: '30.00', method: 'CASH' });
   for (const data of [doc('EUR', 0, '40.00'), doc('USD', 1, '70.00')]) {
     const other = await post<Invoice>('/invoices', data);
-    await post('/invoices/' + other.id + '/send', { skipEmail: true });
+    await post('/invoices/' + other.id + '/send', { skipEmail: true }, other.draftRevision);
   }
   return { ...account, invoice, due: offset(businessDate, -31) };
 }

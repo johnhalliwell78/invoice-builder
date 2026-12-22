@@ -11,7 +11,7 @@ export async function cashFixture(request: APIRequestContext, complete = true) {
   const { post, customerId } = account;
   async function receive(draft: Invoice, amounts: string[]) {
     const url = '/invoices/' + draft.id;
-    const invoice = await post<Invoice>(url + '/send', { skipEmail: true });
+    const invoice = await post<Invoice>(url + '/send', { skipEmail: true }, draft.draftRevision);
     const payments = [];
     for (const amount of amounts) {
       payments.push(

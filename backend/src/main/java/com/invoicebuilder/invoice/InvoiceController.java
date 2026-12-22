@@ -99,17 +99,21 @@ public class InvoiceController {
     }
 
     @DeleteMapping("/{id}")
+    @Parameter(name = DraftRevision.HEADER, in = ParameterIn.HEADER, required = true,
+            schema = @Schema(type = "string", pattern = DraftRevision.FORMAT))
     @Operation(summary = "Delete a draft invoice")
-    public ResponseEntity<Void> delete(@PathVariable UUID id) {
-        invoiceService.delete(id);
+    public ResponseEntity<Void> delete(@PathVariable UUID id, HttpServletRequest http) {
+        invoiceService.delete(id, DraftRevision.from(http));
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{id}/send")
+    @Parameter(name = DraftRevision.HEADER, in = ParameterIn.HEADER, required = true,
+            schema = @Schema(type = "string", pattern = DraftRevision.FORMAT))
     @Operation(summary = "Send invoice (DRAFT → SENT) with optional email overrides")
-    public ApiResponse<InvoiceResponse> send(@PathVariable UUID id,
+    public ApiResponse<InvoiceResponse> send(@PathVariable UUID id, HttpServletRequest http,
                                              @Valid @RequestBody(required = false) SendInvoiceRequest request) {
-        return ApiResponse.of(InvoiceResponse.from(invoiceService.send(id, request)));
+        return ApiResponse.of(InvoiceResponse.from(invoiceService.send(id, DraftRevision.from(http), request)));
     }
 
     @PostMapping("/{id}/payments")
@@ -156,9 +160,11 @@ public class InvoiceController {
     }
 
     @PostMapping("/{id}/issue-credit-note")
+    @Parameter(name = DraftRevision.HEADER, in = ParameterIn.HEADER, required = true,
+            schema = @Schema(type = "string", pattern = DraftRevision.FORMAT))
     @Operation(summary = "Issue a draft credit note, reducing the invoice's balance")
-    public ApiResponse<InvoiceResponse> issueCreditNote(@PathVariable UUID id) {
-        return ApiResponse.of(InvoiceResponse.from(invoiceService.issueCreditNote(id)));
+    public ApiResponse<InvoiceResponse> issueCreditNote(@PathVariable UUID id, HttpServletRequest http) {
+        return ApiResponse.of(InvoiceResponse.from(invoiceService.issueCreditNote(id, DraftRevision.from(http))));
     }
 
     @PostMapping("/{id}/approve")

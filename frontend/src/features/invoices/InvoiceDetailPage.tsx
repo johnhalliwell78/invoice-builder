@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { isAxiosError, isCancel } from 'axios';
+import { draftActionError, type DraftActionError } from './draftAction';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toastApiError } from '@/lib/toastApiError';
@@ -53,7 +55,13 @@ function InvoiceDetail({ id }: { id?: string }) {
   const navigate = useNavigate();
   // A payment or reversal in another tab may be newer than the cached detail.
   const detail = useInvoice(id, { refetchOnMount: 'always' });
-  const invoice = detail.isFetchedAfterMount && detail.isSuccess ? detail.data : undefined;
+  const [sendOpen, setSendOpen] = useState(false);
+  const refresh = useRef<HTMLButtonElement>(null);
+  const denied = isAxiosError(detail.error) && [401, 403, 404].includes(detail.error.response?.status ?? 0);
+  // Keep a composed message through a failed background read. The dialog
+  // is then locked to its original revision until the user closes it.
+  const invoice = detail.isFetchedAfterMount && (detail.isSuccess || (sendOpen && !denied))
+    ? detail.data : undefined;
   const customer = useCustomer(invoice?.customerId);
   const reminders = useReminders(invoice && invoice.docType !== 'CREDIT_NOTE' ? id : undefined);
   const ledgerId = invoice?.docType === 'INVOICE' ? id : undefined;
@@ -71,28 +79,50 @@ function InvoiceDetail({ id }: { id?: string }) {
   const createCredit = useCreateCreditNote();
   const issueCredit = useIssueCreditNote();
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [sendOpen, setSendOpen] = useState(false);
   const [recurringOpen, setRecurringOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [refundTarget, setRefundTarget] = useState<Payment | null>(null);
+  const [actionProblem, setActionProblem] = useState<DraftActionError>();
   const [sendMode, setSendMode] = useState<'send' | 'resend'>('send');
+
+  useEffect(() => {
+    if (denied) setSendOpen(false);
+    if (actionProblem) refresh.current?.focus();
+  }, [actionProblem, denied]);
+
+  async function reload() {
+    const fresh = await detail.refetch();
+    if (fresh.isSuccess) setActionProblem(undefined);
+  }
 
   if (!detail.isFetchedAfterMount && !detail.isError) {
     return <div className="text-muted-foreground">{t('common.loading')}</div>;
   }
   if (!invoice) {
-    return <div className="text-destructive">{t('common.loadFailed')}</div>;
+    return (
+      <div role="alert" className="space-y-2">
+        <p className="text-destructive">{t('common.loadFailed')}</p>
+        <Button variant="outline" disabled={detail.isFetching} onClick={() => void reload()}>
+          {t('draftEditor.refresh')}
+        </Button>
+      </div>
+    );
   }
 
-  async function action<T>(promise: Promise<T>, successKey: string) {
+  async function action<T>(promise: Promise<T>, successKey: string, guarded = false) {
     try {
       await promise;
       toast.success(t(successKey));
     } catch (err) {
-      toastApiError(err, t('auth.errors.default'));
+      if (isCancel(err)) return;
+      const issue = guarded ? draftActionError(err) : undefined;
+      if (issue) setActionProblem(issue);
+      else toastApiError(err, t('auth.errors.default'));
     }
   }
 
+  const target = { id: invoice.id, draftRevision: invoice.draftRevision };
+  const blocked = !!actionProblem || del.isPending || issueCredit.isPending;
   const isEstimate = invoice.docType === 'ESTIMATE';
   const isCreditNote = invoice.docType === 'CREDIT_NOTE';
   const base = isEstimate ? '/estimates' : isCreditNote ? '/credit-notes' : '/invoices';
@@ -120,6 +150,14 @@ function InvoiceDetail({ id }: { id?: string }) {
 
   return (
     <div>
+      {actionProblem && (
+        <div className="mb-4 space-y-2" role="alert">
+          <p>{t(actionProblem)}</p>
+          <Button ref={refresh} variant="outline" disabled={detail.isFetching} onClick={() => void reload()}>
+            {t('draftEditor.refresh')}
+          </Button>
+        </div>
+      )}
       <PageHeader
         title={`${invoice.invoiceNumber}`}
         description={customer.data?.name ?? '—'}
@@ -156,6 +194,7 @@ function InvoiceDetail({ id }: { id?: string }) {
                 </Button>
                 <Button
                   variant="outline"
+                  disabled={blocked}
                   onClick={() =>
                     void (window.confirm(
                       t(isEstimate ? 'estimates.deleteConfirm' : isCreditNote ? 'creditNotes.deleteConfirm' : 'invoices.deleteConfirm', {
@@ -163,15 +202,15 @@ function InvoiceDetail({ id }: { id?: string }) {
                       }),
                     ) &&
                       action(
-                        del.mutateAsync(invoice.id).then(() => navigate(base)),
-                        isEstimate ? 'estimates.deleted' : isCreditNote ? 'creditNotes.deleted' : 'invoices.deleted',
+                        del.mutateAsync(target).then(() => navigate(base)),
+                        isEstimate ? 'estimates.deleted' : isCreditNote ? 'creditNotes.deleted' : 'invoices.deleted', true,
                       ))
                   }
                 >
                   <Trash2 className="mr-2 h-4 w-4 text-destructive" />
                   {t('common.delete')}
                 </Button>
-                {!isCreditNote && <Button onClick={() => { setSendMode('send'); setSendOpen(true); }}>
+                {!isCreditNote && <Button disabled={blocked} onClick={() => { setSendMode('send'); setSendOpen(true); }}>
                   <Send className="mr-2 h-4 w-4" />
                   {t('invoices.actions.send')}
                 </Button>}
@@ -179,8 +218,8 @@ function InvoiceDetail({ id }: { id?: string }) {
             )}
             {isCreditNote && isDraft && invoice.creditedInvoiceId && (
               <Button
-                disabled={issueCredit.isPending || Number(invoice.total) <= 0}
-                onClick={() => void action(issueCredit.mutateAsync(invoice.id), 'creditNotes.issued')}
+                disabled={blocked || Number(invoice.total) <= 0}
+                onClick={() => void action(issueCredit.mutateAsync(target), 'creditNotes.issued', true)}
               >
                 <CheckCircle2 className="mr-2 h-4 w-4" />
                 {t('creditNotes.actions.issue')}
@@ -490,6 +529,9 @@ function InvoiceDetail({ id }: { id?: string }) {
         invoiceNumber={invoice.invoiceNumber}
         defaultRecipient={customer.data?.email ?? null}
         mode={sendMode}
+        editable={isDraft && detail.isSuccess}
+        draftRevision={invoice.draftRevision}
+        onReview={setActionProblem}
       />
     </div>
   );

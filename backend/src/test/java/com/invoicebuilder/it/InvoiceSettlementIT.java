@@ -64,12 +64,12 @@ class InvoiceSettlementIT extends IntegrationTestBase {
     @ValueSource(booleans = {true, false})
     void mixedSettlementIsOrderIndependentAndReversesOnlyCash(boolean creditFirst) {
         if (creditFirst) {
-            invoiceService.issueCreditNote(noteId);
+            invoiceService.issueCreditNote(noteId, 1);
         }
         var payment = payments.record(invoiceId,
                 new PaymentRequest(new BigDecimal("80.00"), PaymentMethod.CASH, null, null));
         if (!creditFirst) {
-            invoiceService.issueCreditNote(noteId);
+            invoiceService.issueCreditNote(noteId, 1);
         }
         Invoice settled = invoiceService.get(invoiceId);
         assertThat(settled.getStatus()).isEqualTo(InvoiceStatus.PAID);
@@ -98,7 +98,7 @@ class InvoiceSettlementIT extends IntegrationTestBase {
     @Test
     void lateCashOnFullyCreditedInvoiceIsReportedUntilReversed() {
         var fullCredit = invoiceService.createCreditNote(invoiceId);
-        invoiceService.issueCreditNote(fullCredit.getId());
+        invoiceService.issueCreditNote(fullCredit.getId(), fullCredit.getDraftRevision());
         assertThat(invoiceService.get(invoiceId).getPaidAt()).isNull();
 
         var receipt = payments.recordExternal(invoiceId, new BigDecimal("100.00"), "EUR",
@@ -130,7 +130,7 @@ class InvoiceSettlementIT extends IntegrationTestBase {
         assertThatThrownBy(() -> invoiceService.update(noteId, 1, credit(otherCustomer, "EUR")))
                 .isInstanceOf(AppException.class);
         TenantContext.set(createTenant().getId());
-        assertThatThrownBy(() -> invoiceService.issueCreditNote(noteId)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> invoiceService.issueCreditNote(noteId, 1)).isInstanceOf(AppException.class);
         TenantContext.set(tenant.getId());
         assertThat(invoiceService.get(invoiceId).getCreditedAmount()).isZero();
     }
@@ -181,7 +181,7 @@ class InvoiceSettlementIT extends IntegrationTestBase {
         TenantContext.set(tenant.getId());
         try {
             start.await(10, TimeUnit.SECONDS);
-            invoiceService.issueCreditNote(noteId);
+            invoiceService.issueCreditNote(noteId, 1);
             return true;
         } catch (AppException rejected) {
             assertThat(rejected.errorCode()).isIn(ErrorCode.INVALID_STATE_TRANSITION, ErrorCode.VALIDATION_FAILED);

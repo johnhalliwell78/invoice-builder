@@ -193,7 +193,8 @@ public class RecurringInvoiceService {
             }
             if (draftId != null && schedule.isAutoSend()) {
                 try {
-                    invoiceService.send(draftId, null);
+                    // The runner just created revision zero. A later human edit requires manual review.
+                    invoiceService.send(draftId, 0, null);
                 } catch (RuntimeException e) {
                     log.error("Auto-send failed for schedule {} — draft {} kept as DRAFT",
                             schedule.getId(), draftId, e);

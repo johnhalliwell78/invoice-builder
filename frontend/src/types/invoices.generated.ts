@@ -29,6 +29,58 @@ export interface paths {
         /** Update a draft invoice */
         put: operations["update_2"];
         post?: never;
+        /** Delete a draft invoice */
+        delete: operations["delete_1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invoices/{id}/email-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview the invoice email content (recipient, subject, body) */
+        get: operations["emailPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invoices/{id}/issue-credit-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue a draft credit note, reducing the invoice's balance */
+        post: operations["issueCreditNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invoices/{id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send invoice (DRAFT → SENT) with optional email overrides */
+        post: operations["send"];
         delete?: never;
         options?: never;
         head?: never;
@@ -125,6 +177,12 @@ export interface components {
                 [key: string]: Record<string, never>;
             };
         };
+        ApiResponseEmailPreviewResponse: {
+            data?: components["schemas"]["EmailPreviewResponse"];
+            meta?: {
+                [key: string]: Record<string, never>;
+            };
+        };
         ApiResponseInvoiceResponse: {
             data?: components["schemas"]["InvoiceResponse"];
             meta?: {
@@ -188,6 +246,12 @@ export interface components {
             net: string;
             received: string;
             reversed: string;
+        };
+        EmailPreviewResponse: {
+            body?: string;
+            draftRevision: string;
+            recipientEmail?: string;
+            subject?: string;
         };
         InvoiceListItem: {
             amountDue: string;
@@ -391,6 +455,15 @@ export interface components {
             address?: components["schemas"]["Address"];
             name?: string;
         };
+        SendInvoiceRequest: {
+            bcc?: string[];
+            cc?: string[];
+            emailSkipped?: boolean;
+            message?: string;
+            recipientEmail?: string;
+            skipEmail?: boolean;
+            subject?: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -463,6 +536,102 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["InvoiceRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInvoiceResponse"];
+                };
+            };
+        };
+    };
+    delete_1: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Draft-Revision": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    emailPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseEmailPreviewResponse"];
+                };
+            };
+        };
+    };
+    issueCreditNote: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Draft-Revision": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInvoiceResponse"];
+                };
+            };
+        };
+    };
+    send: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Draft-Revision": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SendInvoiceRequest"];
             };
         };
         responses: {

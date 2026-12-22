@@ -20,7 +20,12 @@
   "draftEditor": {
     "changed": "Dieser Entwurf wurde geändert. Ihre Eingaben sind noch vorhanden.",
     "discard": "Meine Änderungen verwerfen und neu laden",
-    "exhausted": "Die Versionsgrenze für diesen Entwurf ist erreicht. Sie können Ihre Änderungen weiterhin prüfen."
+    "exhausted": "Die Versionsgrenze für diesen Entwurf ist erreicht. Sie können Ihre Änderungen weiterhin prüfen.",
+    "reviewAction": "Dieser Entwurf wurde geändert. Prüfen Sie die aktuelle Version, bevor Sie es erneut versuchen.",
+    "unknownAction": "Das Ergebnis ist unbestätigt. Prüfen Sie vor einem neuen Versuch das Dokument und den Versandverlauf.",
+    "previewError": "Die E-Mail-Vorschau ist nicht verfügbar. Schließen Sie den Dialog und versuchen Sie es erneut.",
+    "refresh": "Dokument neu laden",
+    "offline": "Du bist offline. Es wurde nichts gesendet. Stelle die Verbindung wieder her und prüfe den Entwurf erneut."
   },
   "receivables": {
     "legacyBalance": "Bitte prüfen Sie den Währungscode „{{code}}“. Diese Beträge sind nicht in der Tabelle enthalten. Offen {{open}}, überfällig {{pastDue}}.",
