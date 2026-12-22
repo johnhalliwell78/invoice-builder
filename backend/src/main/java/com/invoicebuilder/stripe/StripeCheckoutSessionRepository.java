@@ -14,6 +14,6 @@ public interface StripeCheckoutSessionRepository extends JpaRepository<StripeChe
      * All live sessions for an invoice. Deliberately uncapped: a completed
      * session hidden behind newer rows would let a second charge through.
      */
-    List<StripeCheckoutSession> findByInvoiceIdAndExpiresAtAfterOrderByCreatedAtDesc(
-            UUID invoiceId, OffsetDateTime now);
+    List<StripeCheckoutSession> findByTenantIdAndInvoiceIdAndExpiresAtAfterOrderByCreatedAtDesc(
+            UUID tenantId, UUID invoiceId, OffsetDateTime now);
 }

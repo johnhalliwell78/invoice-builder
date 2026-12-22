@@ -2,6 +2,8 @@ package com.invoicebuilder.stripe;
 
 import com.invoicebuilder.common.exception.AppException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 
@@ -31,6 +33,8 @@ class MoneyUnitsTest {
     void threeDecimalCurrenciesUseThousandths() {
         assertThat(MoneyUnits.toMinorUnits(new BigDecimal("10.500"), "KWD")).isEqualTo(10500L);
         assertThat(MoneyUnits.fromMinorUnits(10500L, "KWD")).isEqualByComparingTo("10.500");
+        assertThat(MoneyUnits.isRepresentable(new BigDecimal("10.501"), "KWD")).isFalse();
+        assertThatThrownBy(() -> MoneyUnits.fromMinorUnits(10501L, "KWD")).isInstanceOf(AppException.class);
     }
 
     @Test
@@ -59,6 +63,15 @@ class MoneyUnitsTest {
         assertThat(MoneyUnits.isRepresentable(new BigDecimal("5000.00"), "JPY")).isTrue();
         assertThat(MoneyUnits.isRepresentable(new BigDecimal("49.95"), "JPY")).isFalse();
         assertThat(MoneyUnits.isRepresentable(new BigDecimal("1.005"), "EUR")).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UGX", "isk"})
+    void wholeUnitCurrenciesWithTwoWireDigits(String currency) {
+        assertThat(MoneyUnits.toMinorUnits(new BigDecimal("5.00"), currency)).isEqualTo(500L);
+        assertThat(MoneyUnits.fromMinorUnits(500L, currency)).isEqualByComparingTo("5");
+        assertThat(MoneyUnits.isRepresentable(new BigDecimal("5.25"), currency)).isFalse();
+        assertThatThrownBy(() -> MoneyUnits.fromMinorUnits(525L, currency)).isInstanceOf(AppException.class);
     }
 
     @Test

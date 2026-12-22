@@ -75,7 +75,7 @@ class StripeCheckoutServiceTest {
         invoice.setAmountPaid(BigDecimal.ZERO);
         org.springframework.test.util.ReflectionTestUtils.setField(invoice, "id", INVOICE_ID);
         when(invoiceRepository.findByPublicToken(TOKEN)).thenReturn(Optional.of(invoice));
-        when(customerRepository.findById(any())).thenReturn(Optional.empty());
+        when(customerRepository.findByIdAndTenantId(invoice.getCustomerId(), TENANT_ID)).thenReturn(Optional.empty());
     }
 
     private StripeCheckoutSession storedSession(String id, long amountMinor) {
@@ -91,9 +91,19 @@ class StripeCheckoutServiceTest {
         when(client.v1().checkout().sessions().retrieve(any(String.class))).thenReturn(live);
     }
 
+    private Session opened(String id) {
+        Session session = new Session();
+        session.setId(id);
+        session.setUrl("https://checkout.stripe.test/" + id);
+        session.setStatus("open");
+        session.setExpiresAt(NOW.getEpochSecond() + 86400);
+        return session;
+    }
+
     @Test
     void reusesAnOpenSessionForTheSameAmountInsteadOfMintingASecond() throws Exception {
-        when(sessionRepository.findByInvoiceIdAndExpiresAtAfterOrderByCreatedAtDesc(any(), any()))
+        when(sessionRepository.findByTenantIdAndInvoiceIdAndExpiresAtAfterOrderByCreatedAtDesc(
+                org.mockito.ArgumentMatchers.eq(TENANT_ID), org.mockito.ArgumentMatchers.eq(INVOICE_ID), any()))
                 .thenReturn(List.of(storedSession("cs_open", 11900)));
         stubLiveSession("open");
 
@@ -104,12 +114,57 @@ class StripeCheckoutServiceTest {
     }
 
     @Test
+    void refusesAStaleLinkWhenCreditLandsDuringStripeRequest() throws Exception {
+        Session created = opened("cs_stale");
+        when(client.v1().checkout().sessions().create(any(), any(com.stripe.net.RequestOptions.class)))
+                .thenAnswer(call -> {
+                    invoice.setCreditedAmount(new BigDecimal("19.00"));
+                    return created;
+                });
+
+        assertThatThrownBy(() -> service.createCheckoutUrl(TOKEN))
+                .isInstanceOf(AppException.class)
+                .hasMessageContaining("balance changed");
+        // Persist even an unreleased session so a subsequent request cannot miss it.
+        verify(sessionRepository).save(any(StripeCheckoutSession.class));
+    }
+
+    @Test
+    void refusesASecondSessionWhileThePreCreditLinkIsStillOpen() throws Exception {
+        invoice.setCreditedAmount(new BigDecimal("19.00"));
+        when(sessionRepository.findByTenantIdAndInvoiceIdAndExpiresAtAfterOrderByCreatedAtDesc(
+                org.mockito.ArgumentMatchers.eq(TENANT_ID), org.mockito.ArgumentMatchers.eq(INVOICE_ID), any()))
+                .thenReturn(List.of(storedSession("cs_stale", 11900)));
+        stubLiveSession("open");
+
+        assertThatThrownBy(() -> service.createCheckoutUrl(TOKEN)).isInstanceOf(AppException.class);
+        verify(client.v1().checkout().sessions(), never()).create(any(), any());
+    }
+
+    @Test
+    void checkoutAmountIncludesCreditAndCashAndStopsAtZero() throws Exception {
+        invoice.setCreditedAmount(new BigDecimal("19.00"));
+        invoice.setAmountPaid(new BigDecimal("20.00"));
+        Session session = opened("cs_credit");
+        when(client.v1().checkout().sessions().create(any(), any(com.stripe.net.RequestOptions.class)))
+                .thenReturn(session);
+        service.createCheckoutUrl(TOKEN);
+        var params = org.mockito.ArgumentCaptor.forClass(com.stripe.param.checkout.SessionCreateParams.class);
+        verify(client.v1().checkout().sessions()).create(params.capture(), any(com.stripe.net.RequestOptions.class));
+        assertThat(params.getValue().getLineItems().getFirst().getPriceData().getUnitAmount()).isEqualTo(8000L);
+        invoice.setAmountPaid(new BigDecimal("100.00"));
+        assertThat(service.payableNow(invoice)).isFalse();
+        assertThatThrownBy(() -> service.createCheckoutUrl(TOKEN)).isInstanceOf(AppException.class);
+    }
+
+    @Test
     void refusesWhenAnyLiveSessionIsAlreadyComplete() throws Exception {
         // The stored session was for the FULL balance; a partial payment has
         // since changed what is owed. The completed session must still block
         // a second charge — the amount filter must not hide it.
         invoice.setAmountPaid(new BigDecimal("30.00"));
-        when(sessionRepository.findByInvoiceIdAndExpiresAtAfterOrderByCreatedAtDesc(any(), any()))
+        when(sessionRepository.findByTenantIdAndInvoiceIdAndExpiresAtAfterOrderByCreatedAtDesc(
+                org.mockito.ArgumentMatchers.eq(TENANT_ID), org.mockito.ArgumentMatchers.eq(INVOICE_ID), any()))
                 .thenReturn(List.of(storedSession("cs_done", 11900)));
         stubLiveSession("complete");
 
@@ -123,7 +178,8 @@ class StripeCheckoutServiceTest {
     void failsClosedWhenStripeCannotBeReached() throws Exception {
         // Guessing wrong here charges someone twice, so an unreadable session
         // must refuse rather than fall through to creating a new one.
-        when(sessionRepository.findByInvoiceIdAndExpiresAtAfterOrderByCreatedAtDesc(any(), any()))
+        when(sessionRepository.findByTenantIdAndInvoiceIdAndExpiresAtAfterOrderByCreatedAtDesc(
+                org.mockito.ArgumentMatchers.eq(TENANT_ID), org.mockito.ArgumentMatchers.eq(INVOICE_ID), any()))
                 .thenReturn(List.of(storedSession("cs_unknown", 11900)));
         when(client.v1().checkout().sessions().retrieve(any(String.class)))
                 .thenThrow(new ApiException("stripe down", null, null, 500, null));
@@ -133,13 +189,35 @@ class StripeCheckoutServiceTest {
     }
 
     @Test
+    void refusesAnExpiredResultReplayedByTheProcessor() throws Exception {
+        Session replayed = opened("cs_expired");
+        replayed.setExpiresAt(NOW.getEpochSecond() - 1);
+        when(client.v1().checkout().sessions().create(any(), any(com.stripe.net.RequestOptions.class)))
+                .thenReturn(replayed);
+
+        assertThatThrownBy(() -> service.createCheckoutUrl(TOKEN)).isInstanceOf(AppException.class);
+        verify(sessionRepository, never()).save(any(StripeCheckoutSession.class));
+    }
+
+    @Test
+    void refusesReplayedOpenResponseIfLiveSessionHasAlreadyExpired() throws Exception {
+        when(sessionRepository.findByTenantIdAndInvoiceIdAndExpiresAtAfterOrderByCreatedAtDesc(
+                org.mockito.ArgumentMatchers.eq(TENANT_ID), org.mockito.ArgumentMatchers.eq(INVOICE_ID), any()))
+                .thenReturn(List.of(storedSession("cs_old", 11900)));
+        stubLiveSession("expired");
+        when(client.v1().checkout().sessions().create(any(), any(com.stripe.net.RequestOptions.class)))
+                .thenReturn(opened("cs_old"));
+
+        assertThatThrownBy(() -> service.createCheckoutUrl(TOKEN)).isInstanceOf(AppException.class);
+        verify(sessionRepository, never()).save(any(StripeCheckoutSession.class));
+    }
+
+    @Test
     void newSessionCarriesADeterministicIdempotencyKeySoConcurrentClicksCollapse() throws Exception {
-        when(sessionRepository.findByInvoiceIdAndExpiresAtAfterOrderByCreatedAtDesc(any(), any()))
+        when(sessionRepository.findByTenantIdAndInvoiceIdAndExpiresAtAfterOrderByCreatedAtDesc(
+                org.mockito.ArgumentMatchers.eq(TENANT_ID), org.mockito.ArgumentMatchers.eq(INVOICE_ID), any()))
                 .thenReturn(List.of());
-        Session created = mock(Session.class);
-        when(created.getId()).thenReturn("cs_new");
-        when(created.getUrl()).thenReturn("https://checkout.stripe.test/cs_new");
-        when(created.getExpiresAt()).thenReturn(NOW.getEpochSecond() + 86400);
+        Session created = opened("cs_new");
         when(client.v1().checkout().sessions().create(any(), any(com.stripe.net.RequestOptions.class)))
                 .thenReturn(created);
 

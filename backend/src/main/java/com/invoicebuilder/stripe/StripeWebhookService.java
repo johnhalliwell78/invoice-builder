@@ -20,6 +20,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -116,6 +118,9 @@ public class StripeWebhookService {
             throw new AppException(ErrorCode.INVALID_TOKEN, "Invalid Stripe signature");
         }
 
+        if (event.getId() == null || event.getId().isBlank() || event.getType() == null) {
+            return Outcome.RETRY;
+        }
         if (!HANDLED.contains(event.getType())) {
             log.debug("Ignoring unhandled Stripe event type {}", event.getType());
             return Outcome.ACKNOWLEDGED;
@@ -125,13 +130,26 @@ public class StripeWebhookService {
             return Outcome.ACKNOWLEDGED;
         }
 
-        if ("charge.refunded".equals(event.getType())) {
-            return handleRefund(event);
+        try {
+            return switch (event.getType()) {
+                case "charge.refunded" -> handleRefund(event);
+                case "charge.dispute.created" -> handleDispute(event);
+                default -> handleCheckout(event);
+            };
+        } catch (AppException e) {
+            // A ledger refusal can mark the shared transaction rollback-only
+            // after the event insert. Explicitly roll back the outer scope too
+            // so the caller receives RETRY instead of a commit-time exception.
+            if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            }
+            log.error("Could not book Stripe event {} ({}): {} — asking for redelivery",
+                    event.getId(), event.getType(), e.getMessage(), e);
+            return Outcome.RETRY;
         }
-        if ("charge.dispute.created".equals(event.getType())) {
-            return handleDispute(event);
-        }
+    }
 
+    private Outcome handleCheckout(Event event) {
         Session session = extractSession(event);
         if (session == null) {
             // Cannot tell whether money moved — make Stripe try again and
@@ -140,20 +158,28 @@ public class StripeWebhookService {
                     event.getId(), event.getType());
             return Outcome.RETRY;
         }
-        // A completed session is not necessarily a paid one (delayed methods).
-        if (!"paid".equals(session.getPaymentStatus())) {
-            log.info("Stripe session {} is not paid yet (status {})",
-                    session.getId(), session.getPaymentStatus());
+        // A completed session can still be unpaid for delayed methods. An
+        // ambiguous status on a success event cannot safely be acknowledged.
+        String status = session.getPaymentStatus();
+        if ("checkout.session.completed".equals(event.getType())
+                && ("unpaid".equals(status) || "no_payment_required".equals(status))) {
             return Outcome.ACKNOWLEDGED;
+        }
+        if (!"paid".equals(status)) {
+            log.error("Stripe event {} has an unexpected payment status {} — asking for redelivery",
+                    event.getId(), status);
+            return Outcome.RETRY;
         }
 
         UUID invoiceId = metadataUuid(session, StripeCheckoutService.METADATA_INVOICE_ID);
         UUID tenantId = metadataUuid(session, StripeCheckoutService.METADATA_TENANT_ID);
         Long amountTotal = session.getAmountTotal();
-        // No currency means we cannot pick a minor-unit exponent, and
-        // recordExternal's currency check would be skipped — booking a
-        // guessed amount is worse than asking for redelivery.
+        // Use one identity across completion, async success, refunds and disputes.
+        // Falling back to a session ID would allow a second booking under the intent.
+        String externalId = session.getPaymentIntent();
         if (invoiceId == null || tenantId == null || amountTotal == null || amountTotal <= 0
+                || session.getId() == null || session.getId().isBlank()
+                || externalId == null || externalId.isBlank()
                 || session.getCurrency() == null || session.getCurrency().isBlank()) {
             // Money was collected but we cannot attribute it. Never ACK this.
             log.error("PAID Stripe session {} is unbookable (invoiceId={}, tenantId={}, amount={}, "
@@ -161,15 +187,18 @@ public class StripeWebhookService {
                     session.getId(), invoiceId, tenantId, amountTotal, session.getCurrency());
             return Outcome.RETRY;
         }
+        // Older versions used the session ID when an intent was absent. Do not
+        // insert a second receipt or silently rewrite an append-only ledger.
+        if (paymentRepository.findByExternalIdAndTenantId(session.getId(), tenantId).isPresent()) {
+            log.error("Stripe session {} already has a legacy receipt — manual reconciliation required",
+                    session.getId());
+            return Outcome.RETRY;
+        }
 
         // Book what Stripe actually collected, not the balance we computed when
         // the session was created — a manual payment may have landed since.
-        String currency = session.getCurrency() == null
-                ? null : session.getCurrency().toUpperCase(Locale.ROOT);
+        String currency = session.getCurrency().toUpperCase(Locale.ROOT);
         BigDecimal amount = MoneyUnits.fromMinorUnits(amountTotal, currency);
-        String externalId = session.getPaymentIntent() != null
-                ? session.getPaymentIntent()
-                : session.getId();
 
         // A concurrent delivery of the same event collides on this primary key.
         // We deliberately do NOT swallow that: catching it would leave the
@@ -193,13 +222,6 @@ public class StripeWebhookService {
             }
             log.info("Stripe payment {} was already booked", externalId);
             return Outcome.ACKNOWLEDGED;
-        } catch (AppException e) {
-            // Collected money we refused to book (currency mismatch, missing
-            // invoice). A 4xx here would quietly end redelivery; surface it
-            // instead so it shows up as a failing endpoint and gets fixed.
-            log.error("Refused to book Stripe payment {} for invoice {}: {}",
-                    externalId, invoiceId, e.getMessage(), e);
-            return Outcome.RETRY;
         } finally {
             TenantContext.clear();
         }
@@ -212,8 +234,10 @@ public class StripeWebhookService {
      */
     private Outcome handleRefund(Event event) {
         Charge charge = extract(event, Charge.class);
-        if (charge == null || charge.getPaymentIntent() == null
-                || charge.getAmountRefunded() == null || charge.getCurrency() == null) {
+        if (charge == null || charge.getPaymentIntent() == null || charge.getPaymentIntent().isBlank()
+                || charge.getId() == null || charge.getId().isBlank() || charge.getId().contains(":")
+                || charge.getAmountRefunded() == null || charge.getAmountRefunded() <= 0
+                || charge.getCurrency() == null || charge.getCurrency().isBlank()) {
             log.error("Stripe refund event {} is unusable — asking for redelivery", event.getId());
             return Outcome.RETRY;
         }
@@ -228,8 +252,10 @@ public class StripeWebhookService {
     /** A chargeback: the processor has taken the funds back. */
     private Outcome handleDispute(Event event) {
         Dispute dispute = extract(event, Dispute.class);
-        if (dispute == null || dispute.getPaymentIntent() == null
-                || dispute.getAmount() == null || dispute.getCurrency() == null) {
+        if (dispute == null || dispute.getPaymentIntent() == null || dispute.getPaymentIntent().isBlank()
+                || dispute.getId() == null || dispute.getId().isBlank()
+                || dispute.getAmount() == null || dispute.getAmount() <= 0
+                || dispute.getCurrency() == null || dispute.getCurrency().isBlank()) {
             log.error("Stripe dispute event {} is unusable — asking for redelivery", event.getId());
             return Outcome.RETRY;
         }
@@ -265,10 +291,6 @@ public class StripeWebhookService {
                 return Outcome.PROCESSED;
             }
             return Outcome.ACKNOWLEDGED;
-        } catch (AppException e) {
-            log.error("Refused to book Stripe {} for payment {}: {}",
-                    reason, paymentIntentId, e.getMessage(), e);
-            return Outcome.RETRY;
         } finally {
             TenantContext.clear();
         }

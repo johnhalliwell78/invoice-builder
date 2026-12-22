@@ -8,6 +8,8 @@ import com.invoicebuilder.tenant.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -161,8 +163,45 @@ class StripeWebhookServiceTest {
         String body = payload("evt_unpaid", "checkout.session.completed", "unpaid", 11900, "eur", validMetadata());
         when(stripeEventRepository.existsById("evt_unpaid")).thenReturn(false);
 
-        handle(body);
+        assertThat(handle(body)).isEqualTo(StripeWebhookService.Outcome.ACKNOWLEDGED);
 
+        verifyNoInteractions(paymentService);
+        verify(stripeEventRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void unrepresentableReversalsRetryBeforeLedgerLookup() {
+        String refund = """
+                {"id":"evt_refund","type":"charge.refunded","object":"event","api_version":"%s",
+                 "data":{"object":{"object":"charge","id":"ch_refund","payment_intent":"pi_test",
+                   "currency":"isk","amount_refunded":525}}}
+                """.formatted(com.stripe.Stripe.API_VERSION);
+        String dispute = """
+                {"id":"evt_dispute","type":"charge.dispute.created","object":"event","api_version":"%s",
+                 "data":{"object":{"object":"dispute","id":"dp_test","payment_intent":"pi_test",
+                   "currency":"kwd","amount":10501}}}
+                """.formatted(com.stripe.Stripe.API_VERSION);
+        assertThat(handle(refund)).isEqualTo(StripeWebhookService.Outcome.RETRY);
+        assertThat(handle(dispute)).isEqualTo(StripeWebhookService.Outcome.RETRY);
+        verifyNoInteractions(paymentService, paymentRepository);
+        verify(stripeEventRepository, never()).saveAndFlush(any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ugx,525", "isk,525", "kwd,10501"})
+    void unrepresentableCheckoutRetriesWithoutRounding(String currency, long amountMinor) {
+        String body = payload("evt_precision", "checkout.session.completed", "paid", amountMinor,
+                currency, validMetadata());
+        assertThat(handle(body)).isEqualTo(StripeWebhookService.Outcome.RETRY);
+        verifyNoInteractions(paymentService);
+        verify(stripeEventRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void asyncSuccessWithAnUnreadablePaymentStatusNeedsRedelivery() {
+        String body = payload("evt_unknown", "checkout.session.async_payment_succeeded", "",
+                11900, "eur", validMetadata());
+        assertThat(handle(body)).isEqualTo(StripeWebhookService.Outcome.RETRY);
         verifyNoInteractions(paymentService);
         verify(stripeEventRepository, never()).saveAndFlush(any());
     }

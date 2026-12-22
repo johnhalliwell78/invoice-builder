@@ -21,7 +21,11 @@ public final class MoneyUnits {
     /** Currencies Stripe treats as having no minor unit at all. */
     private static final Set<String> ZERO_DECIMAL = Set.of(
             "BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA",
-            "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF");
+            "PYG", "RWF", "VND", "VUV", "XAF", "XOF", "XPF");
+
+    // Stripe encodes whole UGX and ISK with two trailing zeroes for compatibility.
+    // https://docs.stripe.com/currencies#special-cases
+    private static final Set<String> WHOLE_WITH_TWO_DIGITS = Set.of("ISK", "UGX");
 
     /** Currencies with three decimal places (Stripe requires the last digit to be 0). */
     private static final Set<String> THREE_DECIMAL = Set.of("BHD", "JOD", "KWD", "OMR", "TND");
@@ -57,9 +61,11 @@ public final class MoneyUnits {
      * says is a bug, not something to paper over.
      */
     public static long toMinorUnits(BigDecimal amount, String currency) {
-        BigDecimal scaled = amount.movePointRight(exponent(currency));
         try {
-            return scaled.setScale(0, RoundingMode.UNNECESSARY).longValueExact();
+            int digits = exponent(currency);
+            int precision = currency != null && WHOLE_WITH_TWO_DIGITS.contains(currency.toUpperCase(Locale.ROOT))
+                    ? 0 : Math.min(2, digits);
+            return amount.setScale(precision, RoundingMode.UNNECESSARY).movePointRight(digits).longValueExact();
         } catch (ArithmeticException e) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
                     "Amount %s cannot be charged exactly in %s".formatted(amount, currency));
@@ -68,6 +74,9 @@ public final class MoneyUnits {
 
     /** Converts Stripe minor units back to a decimal amount at the currency's scale. */
     public static BigDecimal fromMinorUnits(long minorUnits, String currency) {
-        return BigDecimal.valueOf(minorUnits, exponent(currency));
+        BigDecimal amount = BigDecimal.valueOf(minorUnits, exponent(currency));
+        // Enforce the same precision on receipts and reversals before recording either one.
+        toMinorUnits(amount, currency);
+        return amount;
     }
 }

@@ -27,7 +27,6 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Creates Stripe Checkout Sessions for invoice recipients. The hosted page
@@ -106,7 +105,7 @@ public class StripeCheckoutService {
                 || !PAYABLE.contains(invoice.getStatus())) {
             return false;
         }
-        BigDecimal balance = invoice.getTotal().subtract(invoice.getAmountPaid());
+        BigDecimal balance = invoice.getAmountDue();
         // A balance that cannot be expressed in the currency's minor unit (a
         // fractional JPY amount, say) is unchargeable — hide the button
         // rather than offering one that fails on every click.
@@ -132,8 +131,23 @@ public class StripeCheckoutService {
         String currency = invoice.getCurrency().toLowerCase(Locale.ROOT);
         long amount = MoneyUnits.toMinorUnits(balance, invoice.getCurrency());
 
-        String reused = reusableSessionUrl(invoice.getId(), amount, currency);
-        return reused != null ? reused : createSession(invoice, amount, currency, publicToken);
+        StripeCheckoutSession checkout = sessionForBalance(invoice, amount, currency, publicToken);
+
+        // Stripe I/O deliberately runs outside a DB transaction. A credit, manual
+        // payment or cancellation may have landed while we waited for the network.
+        Invoice current = invoiceRepository.findByPublicToken(publicToken)
+                .orElseThrow(() -> new AppException(ErrorCode.INVOICE_NOT_FOUND, "Invoice not found"));
+        if (!invoice.getId().equals(current.getId()) || !invoice.getTenantId().equals(current.getTenantId())
+                || !currency.equalsIgnoreCase(current.getCurrency())
+                || payableBalance(current).compareTo(balance) != 0) {
+            throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,
+                    "The balance changed. Refresh the invoice before trying again.");
+        }
+        if (!checkout.getExpiresAt().isAfter(OffsetDateTime.now(clock))) {
+            throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,
+                    "This checkout has expired. Please try again shortly.");
+        }
+        return checkout.getUrl();
     }
 
     /**
@@ -151,11 +165,12 @@ public class StripeCheckoutService {
      * status we refuse rather than mint a second payable session, because the
      * failure mode of guessing wrong is charging someone twice.</p>
      */
-    private String reusableSessionUrl(UUID invoiceId, long amount, String currency) {
+    private StripeCheckoutSession sessionForBalance(Invoice invoice, long amount, String currency,
+                                                    String publicToken) {
         List<StripeCheckoutSession> candidates =
-                sessionRepository.findByInvoiceIdAndExpiresAtAfterOrderByCreatedAtDesc(
-                        invoiceId, OffsetDateTime.now(clock));
-        String openMatch = null;
+                sessionRepository.findByTenantIdAndInvoiceIdAndExpiresAtAfterOrderByCreatedAtDesc(
+                        invoice.getTenantId(), invoice.getId(), OffsetDateTime.now(clock));
+        StripeCheckoutSession openMatch = null;
         for (StripeCheckoutSession candidate : candidates) {
             Session live;
             try {
@@ -170,16 +185,30 @@ public class StripeCheckoutService {
                 throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,
                         "A payment for this invoice is already being processed");
             }
-            if (openMatch == null && "open".equals(live.getStatus())
-                    && candidate.getAmountMinor() == amount
-                    && candidate.getCurrency().equals(currency)) {
-                openMatch = candidate.getUrl();
+            if ("expired".equals(live.getStatus())) {
+                continue;
+            }
+            if (!"open".equals(live.getStatus()) || candidate.getAmountMinor() != amount
+                    || !candidate.getCurrency().equals(currency)) {
+                // A credit or manual payment can change the amount while the original
+                // link is still payable. Never issue a second live link in that window.
+                throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,
+                        "A previous checkout is still active. Please try again after it expires.");
+            }
+            if (openMatch == null) {
+                openMatch = candidate;
             }
         }
-        return openMatch;
+        if (openMatch != null) {
+            return openMatch;
+        }
+        // Only known-expired sessions remain. A replay of an earlier create
+        // response could still claim that one of these is open.
+        return createSession(invoice, amount, currency, publicToken, candidates);
     }
 
-    private String createSession(Invoice invoice, long amount, String currency, String publicToken) {
+    private StripeCheckoutSession createSession(Invoice invoice, long amount, String currency,
+                                                 String publicToken, List<StripeCheckoutSession> expired) {
         String baseUrl = trimTrailingSlash(appProperties.publicBaseUrl());
         String returnUrl = baseUrl + "/i/" + publicToken;
 
@@ -209,7 +238,7 @@ public class StripeCheckoutService {
 
         // Deterministic idempotency key: two clicks racing each other resolve
         // to the SAME session inside Stripe, so no local lock is needed to
-        // stop a double charge. Valid for 24h, matching session lifetime.
+        // stop a double charge. A replay may outlive the checkout itself.
         RequestOptions options = RequestOptions.builder()
                 .setIdempotencyKey("checkout:%s:%d:%s".formatted(invoice.getId(), amount, currency))
                 .build();
@@ -221,12 +250,21 @@ public class StripeCheckoutService {
             throw new AppException(ErrorCode.INTERNAL_ERROR, "Could not start the payment");
         }
 
-        OffsetDateTime expiresAt = session.getExpiresAt() != null
-                ? OffsetDateTime.ofInstant(Instant.ofEpochSecond(session.getExpiresAt()), clock.getZone())
-                : OffsetDateTime.now(clock).plusHours(24);
-        sessionRepository.save(new StripeCheckoutSession(session.getId(), invoice.getTenantId(),
-                invoice.getId(), amount, currency, session.getUrl(), expiresAt, OffsetDateTime.now(clock)));
-        return session.getUrl();
+        if (!"open".equals(session.getStatus()) || session.getExpiresAt() == null
+                || session.getId() == null || session.getId().isBlank()
+                || session.getUrl() == null || session.getUrl().isBlank()
+                || expired.stream().anyMatch(previous -> previous.getId().equals(session.getId()))) {
+            throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,
+                    "This checkout is no longer available. Please try again shortly.");
+        }
+        OffsetDateTime expiresAt = OffsetDateTime.ofInstant(
+                Instant.ofEpochSecond(session.getExpiresAt()), clock.getZone());
+        StripeCheckoutSession checkout = new StripeCheckoutSession(session.getId(), invoice.getTenantId(),
+                invoice.getId(), amount, currency, session.getUrl(), expiresAt, OffsetDateTime.now(clock));
+        if (expiresAt.isAfter(OffsetDateTime.now(clock))) {
+            sessionRepository.save(checkout);
+        }
+        return checkout;
     }
 
     /** Validates the invoice is payable and returns what is still owed. */
@@ -237,7 +275,7 @@ public class StripeCheckoutService {
         if (!PAYABLE.contains(invoice.getStatus())) {
             throw new AppException(ErrorCode.INVALID_STATE_TRANSITION, "Invoice is not payable");
         }
-        BigDecimal balance = invoice.getTotal().subtract(invoice.getAmountPaid());
+        BigDecimal balance = invoice.getAmountDue();
         if (balance.compareTo(BigDecimal.ZERO) <= 0) {
             throw new AppException(ErrorCode.INVALID_STATE_TRANSITION, "Invoice has no remaining balance");
         }
@@ -245,7 +283,7 @@ public class StripeCheckoutService {
     }
 
     private String recipientEmail(Invoice invoice) {
-        return customerRepository.findById(invoice.getCustomerId())
+        return customerRepository.findByIdAndTenantId(invoice.getCustomerId(), invoice.getTenantId())
                 .map(Customer::getEmail)
                 .filter(email -> email != null && !email.isBlank())
                 .orElse(null);
