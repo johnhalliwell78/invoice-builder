@@ -195,11 +195,15 @@ public class InvoiceService {
     }
 
     @Transactional
-    public Invoice update(UUID id, InvoiceRequest request) {
+    public Invoice update(UUID id, long expectedRevision, InvoiceRequest request) {
         Invoice invoice = lock(id);
         if (!invoice.getStatus().isEditable()) {
             throw new AppException(ErrorCode.INVOICE_NOT_EDITABLE,
                     "Only DRAFT invoices can be edited");
+        }
+        DraftRevision.require(invoice, expectedRevision);
+        if (expectedRevision == Long.MAX_VALUE) {
+            throw new AppException(ErrorCode.DRAFT_REVISION_EXHAUSTED, "Draft version limit reached");
         }
         verifyCustomer(request.customerId(), invoice.getTenantId());
         Tenant tenant = loadTenant(invoice.getTenantId());

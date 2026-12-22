@@ -26,7 +26,8 @@ export interface paths {
         };
         /** Get invoice with line items */
         get: operations["get_1"];
-        put?: never;
+        /** Update a draft invoice */
+        put: operations["update_2"];
         post?: never;
         delete?: never;
         options?: never;
@@ -209,6 +210,22 @@ export interface components {
             /** @enum {string} */
             status?: "DRAFT" | "SENT" | "VIEWED" | "PAID" | "OVERDUE" | "CANCELLED" | "APPROVED" | "DECLINED";
             total?: number;
+        };
+        InvoiceRequest: {
+            currency?: string;
+            /** Format: uuid */
+            customerId: string;
+            discountAmount?: number;
+            /** @enum {string} */
+            docType?: "INVOICE" | "ESTIMATE" | "CREDIT_NOTE";
+            /** Format: date */
+            dueDate: string;
+            /** Format: date */
+            issueDate: string;
+            lineItems: components["schemas"]["LineItemRequest"][];
+            notes?: string;
+            template?: string;
+            terms?: string;
         };
         InvoiceResponse: {
             amountDue: string;
@@ -420,6 +437,34 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInvoiceResponse"];
+                };
+            };
+        };
+    };
+    update_2: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Draft-Revision": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

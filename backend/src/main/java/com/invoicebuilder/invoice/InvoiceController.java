@@ -17,6 +17,10 @@ import com.invoicebuilder.invoice.dto.InvoiceResponse;
 import com.invoicebuilder.invoice.dto.ReminderResponse;
 import com.invoicebuilder.invoice.dto.SendInvoiceRequest;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.servlet.http.HttpServletRequest;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
@@ -86,10 +90,12 @@ public class InvoiceController {
     }
 
     @PutMapping("/{id}")
+    @Parameter(name = DraftRevision.HEADER, in = ParameterIn.HEADER, required = true,
+            schema = @Schema(type = "string", pattern = DraftRevision.FORMAT))
     @Operation(summary = "Update a draft invoice")
-    public ApiResponse<InvoiceResponse> update(@PathVariable UUID id,
+    public ApiResponse<InvoiceResponse> update(@PathVariable UUID id, HttpServletRequest http,
                                                @Valid @RequestBody InvoiceRequest request) {
-        return ApiResponse.of(InvoiceResponse.from(invoiceService.update(id, request)));
+        return ApiResponse.of(InvoiceResponse.from(invoiceService.update(id, DraftRevision.from(http), request)));
     }
 
     @DeleteMapping("/{id}")

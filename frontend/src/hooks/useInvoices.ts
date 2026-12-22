@@ -69,7 +69,8 @@ export function useCreateInvoice() {
 export function useUpdateInvoice(id: string) {
   const qc = useQueryClient();
   return useSessionMutation({
-    mutationFn: (payload: InvoicePayload) => updateInvoice(id, payload),
+    mutationFn: ({ draftRevision, payload }: { draftRevision: string; payload: InvoicePayload }) =>
+      updateInvoice(id, draftRevision, payload),
     onSuccess: () => invalidateDocuments(qc),
   });
 }

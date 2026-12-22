@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { isAxiosError } from 'axios';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useFieldArray, useForm, useWatch, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -13,6 +14,7 @@ import { useCustomer } from '@/hooks/useCustomers';
 import { CustomerCombobox } from '@/components/CustomerCombobox';
 import { useTenant } from '@/hooks/useTenant';
 import { previewTotals, type InvoicePayload } from '@/api/invoices';
+import type { ProblemDetail } from '@/types/api';
 import type { Product } from '@/api/products';
 import { ProductAutocompleteInput } from './ProductAutocompleteInput';
 import { Button } from '@/components/ui/button';
@@ -93,8 +95,6 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
   const isEstimate = type === 'ESTIMATE';
   const isCredit = type === 'CREDIT_NOTE';
   const base = isEstimate ? '/estimates' : isCredit ? '/credit-notes' : '/invoices';
-  // Seed the combobox label when editing an existing invoice.
-  const existingCustomer = useCustomer(existing?.customerId);
   const [pickedCustomer, setPickedCustomer] = useState<{ id: string; name: string } | null>(null);
   const create = useCreateInvoice();
   const update = useUpdateInvoice(invoiceId ?? '');
@@ -127,6 +127,7 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
 
   const { fields, append, remove } = useFieldArray({ control, name: 'lineItems' });
   const customerIdValue = useWatch({ control, name: 'customerId' });
+  const existingCustomer = useCustomer(customerIdValue || undefined);
   const currency = useWatch({ control, name: 'currency' });
   const currencies = CURRENCIES.includes(currency) ? CURRENCIES : [currency, ...CURRENCIES];
 
@@ -141,6 +142,8 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
 
   // Only a new source can refresh a pristine form. A field can momentarily
   // return to its initial value mid-keystroke. Resetting then loses focus.
+  const baseRevision = useRef<string | undefined>(undefined);
+  const [conflict, setConflict] = useState<'changed' | 'exhausted' | null>(null);
   const seen = useRef<typeof existing | string>(undefined);
   useEffect(() => {
     const source = isEdit ? existing : loadingTenant ? undefined : `${defaultCurrency}:${defaultTemplate}`;
@@ -150,6 +153,7 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
     if (!isEdit) {
       reset({ ...getValues(), currency: defaultCurrency, template: defaultTemplate });
     } else if (existing) {
+      baseRevision.current = existing.draftRevision;
       reset({
         customerId: existing.customerId,
         currency: existing.currency,
@@ -183,9 +187,10 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
       docType: type,
     };
 
+    if (conflict || (isEdit && !baseRevision.current)) return;
     try {
       const saved = isEdit && invoiceId
-        ? await update.mutateAsync(payload)
+        ? await update.mutateAsync({ draftRevision: baseRevision.current!, payload })
         : await create.mutateAsync(payload);
       toast.success(
         isEdit
@@ -194,6 +199,11 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
       );
       navigate(`${base}/${saved.id}`);
     } catch (err) {
+      const code = isAxiosError<ProblemDetail>(err) ? err.response?.data?.code : undefined;
+      if (code === 'DRAFT_REVISION_CONFLICT' || code === 'DRAFT_REVISION_EXHAUSTED') {
+        setConflict(code === 'DRAFT_REVISION_EXHAUSTED' ? 'exhausted' : 'changed');
+        return;
+      }
       toastApiError(err, t('auth.errors.default'));
     }
   }
@@ -222,6 +232,12 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
         }
       />
 
+      {conflict && (
+        <div role="alert" className="mb-4 rounded-md border p-3">
+          <p>{t(`draftEditor.${conflict}`)}</p>
+          <Button variant="outline" onClick={() => window.location.reload()}>{t('draftEditor.discard')}</Button>
+        </div>
+      )}
       <form onSubmit={(e) => void handleSubmit(onSubmit)(e)} className="grid max-w-4xl gap-6" noValidate>
         <Card>
           <CardHeader>
@@ -236,7 +252,7 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
                 <CustomerCombobox
                   inputId="invoice-customer"
                   selectedId={customerIdValue}
-                  selectedName={pickedCustomer?.name ?? existingCustomer.data?.name}
+                  selectedName={pickedCustomer?.id === customerIdValue ? pickedCustomer.name : existingCustomer.data?.name}
                   invalid={!!errors.customerId}
                   placeholder={t('invoices.fields.customerPlaceholder')}
                   onSelect={(c) => {
@@ -373,7 +389,7 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
           <Button type="button" variant="outline" onClick={() => navigate(base)}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" disabled={isSubmitting}>
+          <Button type="submit" disabled={isSubmitting || !!conflict}>
             {isSubmitting ? t('common.saving') : t('invoices.saveDraft')}
           </Button>
         </div>

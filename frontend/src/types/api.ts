@@ -104,6 +104,7 @@ export interface InvoiceListItem extends BalanceOf<Schemas['InvoiceListItem']> {
 }
 
 export interface Invoice extends Settlement {
+  draftRevision: Schemas['InvoiceResponse']['draftRevision'];
   id: string;
   customerId: string;
   invoiceNumber: string;

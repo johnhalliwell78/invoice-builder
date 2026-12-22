@@ -7,6 +7,7 @@ export const mailpit = 'http://127.0.0.1:18026/api/v1';
 export const web = 'http://127.0.0.1:15173';
 const password = 'TestOnly9!' + randomUUID();
 export type Invoice = {
+  draftRevision: string;
   id: string;
   publicToken: string;
   invoiceNumber: string;
@@ -111,14 +112,14 @@ export async function seed(request: APIRequestContext) {
     dueDate: offset(businessDate, -days),
     lineItems: [{ description: 'Synthetic subscription', quantity: '1', unitPrice }],
   });
-  const update = async (url: string, data: ReturnType<typeof doc>) => {
-    const res = await request.put(api + url, { data, headers });
+  const update = async (url: string, draft: Invoice, data: ReturnType<typeof doc>) => {
+    const res = await request.put(api + url, { data, headers: { ...headers, 'X-Draft-Revision': draft.draftRevision } });
     expect(res.status(), url).toBe(200);
   };
-  await update(path, doc('EUR', 31, '100.00'));
+  await update(path, account.draft, doc('EUR', 31, '100.00'));
   const invoice = await post<Invoice>(path + '/send', { skipEmail: true });
   const note = await post<Invoice>(path + '/credit-note', {});
-  await update('/invoices/' + note.id, doc('EUR', 0, '20.00'));
+  await update('/invoices/' + note.id, note, doc('EUR', 0, '20.00'));
   await post('/invoices/' + note.id + '/issue-credit-note', {});
   await post(path + '/payments', { amount: '30.00', method: 'CASH' });
   for (const data of [doc('EUR', 0, '40.00'), doc('USD', 1, '70.00')]) {

@@ -51,7 +51,7 @@ class InvoiceSettlementIT extends IntegrationTestBase {
         TenantContext.set(tenant.getId());
         noteId = invoiceService.createCreditNote(invoiceId).getId();
         assertThat(invoiceService.get(noteId).getDraftRevision()).isZero();
-        invoiceService.update(noteId, credit(customer.getId(), "EUR"));
+        invoiceService.update(noteId, 0, credit(customer.getId(), "EUR"));
     }
 
     private InvoiceRequest credit(UUID customerId, String currency) {
@@ -124,10 +124,10 @@ class InvoiceSettlementIT extends IntegrationTestBase {
     void tenantCustomerAndCurrencyCannotBeSubstituted() {
         assertThatThrownBy(() -> invoiceService.create(credit(customer.getId(), "EUR")))
                 .isInstanceOf(AppException.class);
-        assertThatThrownBy(() -> invoiceService.update(noteId, credit(customer.getId(), "USD")))
+        assertThatThrownBy(() -> invoiceService.update(noteId, 1, credit(customer.getId(), "USD")))
                 .isInstanceOf(AppException.class);
         UUID otherCustomer = createCustomer(tenant, "Other").getId();
-        assertThatThrownBy(() -> invoiceService.update(noteId, credit(otherCustomer, "EUR")))
+        assertThatThrownBy(() -> invoiceService.update(noteId, 1, credit(otherCustomer, "EUR")))
                 .isInstanceOf(AppException.class);
         TenantContext.set(createTenant().getId());
         assertThatThrownBy(() -> invoiceService.issueCreditNote(noteId)).isInstanceOf(AppException.class);

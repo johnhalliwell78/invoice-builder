@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import axios from 'axios';
 import { api } from './client';
-import { getInvoice, getPublicInvoice, listInvoices, listPayments, listReversals, previewTotals } from './invoices';
+import { getInvoice, getPublicInvoice, listInvoices, listPayments, listReversals, previewTotals, updateInvoice } from './invoices';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -17,7 +17,7 @@ it('fails closed on missing, numeric or over-precise balances, including a broke
 });
 
 it('preserves other fields and rejects malformed server preview totals', async () => {
-  const row = { id: '1', total: '20', amountPaid: '0', amountDue: '0.00', creditedAmount: '20.00', overpayment: '0.00' };
+  const row = { draftRevision: '0', id: '1', total: '20', amountPaid: '0', amountDue: '0.00', creditedAmount: '20.00', overpayment: '0.00' };
   vi.spyOn(api, 'get').mockResolvedValueOnce({ data: { data: row } });
   await expect(getInvoice('1')).resolves.toEqual(row);
   vi.spyOn(api, 'post').mockResolvedValueOnce({ data: { data: { total: 0.12 } } });
@@ -42,7 +42,7 @@ it('rejects amounts outside NUMERIC(15,2) before display or payment', async () =
 
 it('keeps numeric legacy money and quantity fields consistent with the client model', async () => {
   const row = {
-    amountDue: '99.99', creditedAmount: '0.00', overpayment: '0.00',
+    draftRevision: '0', amountDue: '99.99', creditedAmount: '0.00', overpayment: '0.00',
     amountPaid: 0.01, total: 100, subtotal: 100, taxTotal: 0, discountAmount: 0,
     lineItems: [{ quantity: 0.001, unitPrice: 100000, taxRate: 0, discountPercent: 0, amount: 100 }],
   };
@@ -68,4 +68,23 @@ it('normalizes ledger entries and rejects fractional cents before refund arithme
     .mockResolvedValueOnce({ data: { data: [{ amount: '0.003' }] } });
   await expect(listPayments('id')).resolves.toEqual([{ amount: '0.01' }]);
   await expect(listReversals('id')).rejects.toThrow();
+});
+
+it.each([undefined, null, 0, '01', '+1', '-1', '1.0', '0,0', '9223372036854775808'])(
+  'blocks editing a malformed draft revision %s', async (draftRevision) => {
+    const row = { draftRevision, total: 10, amountPaid: 0, amountDue: '10.00', creditedAmount: '0.00', overpayment: '0.00' };
+    vi.spyOn(api, 'get').mockResolvedValueOnce({ data: { data: row } });
+    await expect(getInvoice('1')).rejects.toThrow();
+  },
+);
+
+it('sends the captured revision exactly, including above the safe integer limit', async () => {
+  const row = { id: 'i1', draftRevision: '9007199254740994', total: '0', amountPaid: 0, amountDue: '0.00',
+    creditedAmount: '0.00', overpayment: '0.00' };
+  const put = vi.spyOn(api, 'put').mockResolvedValue({ data: { data: row } });
+  const values = { customerId: 'cust', currency: 'EUR', issueDate: '2026-01-01', dueDate: '2026-02-01', lineItems: [] };
+  await updateInvoice('i1', '9007199254740993', values);
+  expect(put).toHaveBeenCalledWith('/api/v1/invoices/i1', values, {
+    headers: { 'X-Draft-Revision': '9007199254740993' },
+  });
 });

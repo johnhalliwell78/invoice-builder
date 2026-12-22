@@ -17,6 +17,11 @@
     "reports": "Rapports",
     "creditNotes": "Avoirs"
   },
+  "draftEditor": {
+    "changed": "Ce brouillon a changé. Vos modifications sont conservées ici.",
+    "discard": "Abandonner mes modifications et recharger",
+    "exhausted": "La limite de versions de ce brouillon est atteinte. Vous pouvez encore vérifier vos modifications."
+  },
   "receivables": {
     "legacyBalance": "Vérifiez le code de devise « {{code}} ». Ces montants sont séparés du tableau. Solde {{open}}, dont {{pastDue}} en retard.",
     "due": "Échéance",

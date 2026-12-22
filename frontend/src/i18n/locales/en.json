@@ -17,6 +17,11 @@
     "reports": "Reports",
     "creditNotes": "Credit notes"
   },
+  "draftEditor": {
+    "changed": "This draft has changed. Your edits are still here.",
+    "discard": "Discard my edits and reload",
+    "exhausted": "The version limit for this draft has been reached. You can still review your edits."
+  },
   "receivables": {
     "legacyBalance": "Check the currency code “{{code}}”. These balances are separate from the table. Open {{open}}, past due {{pastDue}}.",
     "due": "Due date",

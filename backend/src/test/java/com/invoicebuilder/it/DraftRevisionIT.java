@@ -11,6 +11,8 @@ import com.invoicebuilder.user.AppUserRepository;
 import com.invoicebuilder.user.Role;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
@@ -94,6 +96,83 @@ abstract class DraftHttpBase extends IntegrationTestBase {
 }
 
 class DraftRevisionIT extends DraftHttpBase {
+    @Test
+    void staleWriterLosesAndCannotEraseANewerPrice() throws Exception {
+        mvc.perform(replace("Corrected", "60", "0")).andExpect(status().isOk());
+        mvc.perform(replace("Old price", "50", "0")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DRAFT_REVISION_CONFLICT"))
+                .andExpect(jsonPath("$.data").doesNotExist());
+        assertThat(read().path("total").decimalValue()).isEqualByComparingTo("142.80");
+        assertThat(updates()).isOne();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void competingReplacementsWithOneBaseHaveExactlyOneWinner(boolean sameTotal) throws Exception {
+        var start = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var calls = java.util.stream.Stream.of("61", "62").map(price -> pool.submit(() -> {
+                String revision = read().path("draftRevision").asText();
+                start.await(10, TimeUnit.SECONDS);
+                return mvc.perform(replace(price, sameTotal ? "61" : price, revision)).andReturn().getResponse().getStatus();
+            })).toList();
+            assertThat(java.util.List.of(calls.getFirst().get(15, TimeUnit.SECONDS),
+                    calls.getLast().get(15, TimeUnit.SECONDS))).containsExactlyInAnyOrder(200, 409);
+        }
+        assertThat(updates()).isOne();
+        var detail = read();
+        assertThat(detail.path("draftRevision").asText()).isEqualTo("1");
+        var price = detail.at("/lineItems/0/description").asText();
+        assertThat(price).isIn("61", "62");
+        assertThat(detail.at("/lineItems/0/unitPrice").decimalValue()).isEqualByComparingTo(sameTotal ? "61" : price);
+    }
+
+    @Test
+    void requireOneCanonicalRevisionIncludingWhenIssuedByAnApiKey() throws Exception {
+        var request = put(path).header("Authorization", bearer)
+                .contentType(MediaType.APPLICATION_JSON).content(body("Test", "20"));
+        mvc.perform(request).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_DRAFT_REVISION"));
+        for (String value : new String[]{"", "+1", "-1", "01", "0,0", "0.0", " 0 ", "9".repeat(19), "１２"}) {
+            mvc.perform(replace("Test", "20", value)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_DRAFT_REVISION"));
+        }
+        mvc.perform(replace("Test", "20", "0").header(REVISION, "0")).andExpect(status().isBadRequest());
+        assertThat(updates()).isZero();
+        String key = data(mvc.perform(post("/api/v1/api-keys").header("Authorization", bearer)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Fixture\",\"role\":\"MEMBER\"}"))
+                .andExpect(status().isCreated()).andReturn()).path("secret").asText();
+        mvc.perform(put(path).header("X-API-Key", key).header(REVISION, "0")
+                        .contentType(MediaType.APPLICATION_JSON).content(body("Key", "20")))
+                .andExpect(status().isOk());
+        mvc.perform(put(path).header("X-API-Key", key).header(REVISION, "0")
+                        .contentType(MediaType.APPLICATION_JSON).content(body("Key", "20")))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void hidesForeignIdsAndRejectsExhaustionWithoutWrapping() throws Exception {
+        mvc.perform(put(path).header("Authorization", ownerToken(createTenant())).header(REVISION, "9")
+                        .contentType(MediaType.APPLICATION_JSON).content(body("Other", "20")))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("INVOICE_NOT_FOUND"));
+        jdbc.update("update invoice set draft_revision=? where tenant_id=? and id=?", Long.MAX_VALUE - 1, tenant.getId(), id);
+        mvc.perform(replace("Last", "20", Long.toString(Long.MAX_VALUE - 1)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.draftRevision").value(Long.toString(Long.MAX_VALUE)));
+        mvc.perform(replace("Never", "30", Long.toString(Long.MAX_VALUE))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DRAFT_REVISION_EXHAUSTED"));
+        assertThat(updates()).isOne();
+        assertThat(read().at("/lineItems/0/description").asText()).isEqualTo("Last");
+    }
+
+    @Test
+    void acceptsRevisionOnBrowserPreflight() throws Exception {
+        mvc.perform(options(path).header("Origin", "http://localhost:5173")
+                        .header("Access-Control-Request-Method", "PUT")
+                        .header("Access-Control-Request-Headers", REVISION))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Headers", REVISION));
+    }
+
     @Test
     void everyReplacementAdvancesEvenWithoutAChangeToTotals() throws Exception {
         assertThat(read().get("draftRevision")).isEqualTo(mapper.getNodeFactory().textNode("0"));

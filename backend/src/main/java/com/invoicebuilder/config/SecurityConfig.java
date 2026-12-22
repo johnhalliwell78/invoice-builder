@@ -1,5 +1,6 @@
 package com.invoicebuilder.config;
 
+import com.invoicebuilder.invoice.DraftRevision;
 import com.invoicebuilder.auth.jwt.JwtAuthenticationEntryPoint;
 import com.invoicebuilder.auth.jwt.JwtAuthenticationFilter;
 import com.invoicebuilder.auth.oauth2.CustomOAuth2UserService;
@@ -72,7 +73,7 @@ public class SecurityConfig {
         CorsConfiguration cors = new CorsConfiguration();
         cors.setAllowedOrigins(appProperties.cors().allowedOrigins());
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With", "X-Session-User"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With", "X-Session-User", DraftRevision.HEADER));
         cors.setExposedHeaders(List.of("Authorization", "Content-Disposition"));
         cors.setAllowCredentials(true);
         cors.setMaxAge(3600L);

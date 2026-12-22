@@ -31,6 +31,18 @@ function checked<T extends Settlement>(data: T): T {
   return { ...data, ...settlement.parse(data) };
 }
 
+const revision = z.string().regex(/^(0|[1-9][0-9]{0,18})$/)
+  .refine(value => value.length < 19 || value <= '9223372036854775807');
+
+function checkedDetail(data: Invoice): Invoice {
+  revision.parse(data.draftRevision);
+  return checked(data);
+}
+
+function draftHeaders(expected: string) {
+  return { headers: { 'X-Draft-Revision': revision.parse(expected) } };
+}
+
 function checkedReceipt<T extends Payment | Reversal>(entry: T): T {
   return { ...entry, amount: money.parse(entry.amount) };
 }
@@ -133,17 +145,17 @@ export async function listInvoices(params: InvoiceListParams): Promise<PageRespo
 
 export async function getInvoice(id: string, signal?: AbortSignal): Promise<Invoice> {
   const res = await api.get<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}`, { signal });
-  return checked(res.data.data);
+  return checkedDetail(res.data.data);
 }
 
 export async function createInvoice(payload: InvoicePayload): Promise<Invoice> {
   const res = await api.post<ApiEnvelope<Invoice>>('/api/v1/invoices', payload);
-  return checked(res.data.data);
+  return checkedDetail(res.data.data);
 }
 
-export async function updateInvoice(id: string, payload: InvoicePayload): Promise<Invoice> {
-  const res = await api.put<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}`, payload);
-  return checked(res.data.data);
+export async function updateInvoice(id: string, draftRevision: string, payload: InvoicePayload): Promise<Invoice> {
+  const res = await api.put<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}`, payload, draftHeaders(draftRevision));
+  return checkedDetail(res.data.data);
 }
 
 export async function deleteInvoice(id: string): Promise<void> {
@@ -152,12 +164,12 @@ export async function deleteInvoice(id: string): Promise<void> {
 
 export async function duplicateInvoice(id: string): Promise<Invoice> {
   const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/duplicate`);
-  return checked(res.data.data);
+  return checkedDetail(res.data.data);
 }
 
 export async function sendInvoice(id: string, payload?: SendInvoicePayload): Promise<Invoice> {
   const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/send`, payload ?? {});
-  return checked(res.data.data);
+  return checkedDetail(res.data.data);
 }
 
 export async function getEmailPreview(id: string): Promise<EmailPreview> {
@@ -167,7 +179,7 @@ export async function getEmailPreview(id: string): Promise<EmailPreview> {
 
 export async function resendInvoice(id: string, payload?: SendInvoicePayload): Promise<Invoice> {
   const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/resend`, payload ?? {});
-  return checked(res.data.data);
+  return checkedDetail(res.data.data);
 }
 
 export interface Reminder {
@@ -209,27 +221,27 @@ export async function getPublicInvoice(token: string): Promise<PublicInvoiceView
 
 export async function createCreditNote(id: string): Promise<Invoice> {
   const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/credit-note`);
-  return checked(res.data.data);
+  return checkedDetail(res.data.data);
 }
 
 export async function issueCreditNote(id: string): Promise<Invoice> {
   const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/issue-credit-note`);
-  return checked(res.data.data);
+  return checkedDetail(res.data.data);
 }
 
 export async function approveInvoice(id: string): Promise<Invoice> {
   const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/approve`);
-  return checked(res.data.data);
+  return checkedDetail(res.data.data);
 }
 
 export async function declineInvoice(id: string): Promise<Invoice> {
   const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/decline`);
-  return checked(res.data.data);
+  return checkedDetail(res.data.data);
 }
 
 export async function convertEstimate(id: string): Promise<Invoice> {
   const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/convert`);
-  return checked(res.data.data);
+  return checkedDetail(res.data.data);
 }
 
 export type PaymentMethod = 'BANK_TRANSFER' | 'CARD' | 'CASH' | 'PAYPAL' | 'OTHER';
@@ -304,10 +316,10 @@ export async function startPublicCheckout(token: string): Promise<string> {
 
 export async function markPaid(id: string): Promise<Invoice> {
   const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/mark-paid`);
-  return checked(res.data.data);
+  return checkedDetail(res.data.data);
 }
 
 export async function cancelInvoice(id: string): Promise<Invoice> {
   const res = await api.post<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}/cancel`);
-  return checked(res.data.data);
+  return checkedDetail(res.data.data);
 }

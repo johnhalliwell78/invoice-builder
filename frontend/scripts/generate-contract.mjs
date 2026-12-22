@@ -27,19 +27,26 @@ for (const [path, method] of [
   ['/api/v1/receivables', 'get'],
   ['/api/v1/invoices', 'get'],
   ['/api/v1/invoices/{id}', 'get'],
+  ['/api/v1/invoices/{id}', 'put'],
   ['/api/v1/public/invoices/{token}', 'get'],
   ['/api/v1/invoices/preview-totals', 'post'],
 ]) {
   const operation = spec.paths[path]?.[method];
   if (!operation) throw new Error(`Missing ${method} ${path}`);
-  paths[path] = { [method]: operation };
+  if (method === 'put' || method === 'delete' || path.endsWith('/send') || path.endsWith('/issue-credit-note')) {
+    const header = operation.parameters?.find(p => p.in === 'header' && p.name === 'X-Draft-Revision');
+    if (!header?.required || header.schema?.type !== 'string') {
+      throw new Error(`Expected required draft revision for ${method} ${path}`);
+    }
+  }
+  paths[path] = { ...paths[path], [method]: operation };
   collect(operation);
 }
 const balance = ['amountDue', 'overpayment', 'creditedAmount'];
 const requiredDecimals = {
   CashEvent: ['amount'],
   CashTotals: ['received', 'reversed', 'net'],
-  InvoiceResponse: balance,
+  InvoiceResponse: [...balance, 'draftRevision'],
   PublicInvoiceResponse: balance,
   InvoiceListItem: balance,
   PreviewTotals: ['subtotal', 'taxTotal', 'discountAmount', 'total'],

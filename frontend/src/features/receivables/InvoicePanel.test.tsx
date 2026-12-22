@@ -12,6 +12,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const invoice = {
   id: row.id,
+  draftRevision: '0',
   invoiceNumber: row.number,
   status: 'VIEWED',
   docType: 'INVOICE',

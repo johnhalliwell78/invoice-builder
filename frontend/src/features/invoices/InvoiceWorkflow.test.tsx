@@ -23,11 +23,12 @@ vi.mock('@/api/invoices', async (original) => ({
 }));
 vi.mock('@/api/audit', () => ({ listEntityAudit: () => Promise.resolve([]) }));
 vi.mock('@/api/products', () => ({ listProducts: () => Promise.resolve({ content: [] }) }));
-vi.mock('@/api/customers', () => ({ getCustomer: () => Promise.resolve({ name: 'Client' }) }));
+vi.mock('@/api/customers', () => ({ getCustomer: (id: string) => Promise.resolve({ name: id.endsWith('002') ? 'Other client' : 'Client' }) }));
 vi.mock('@/api/tenant', () => ({ getTenant: () => Promise.resolve({ defaultCurrency: 'EUR', defaultTemplate: 'modern' }) }));
 
 const invoice: Invoice = {
   id: 'i1',
+  draftRevision: '0',
   invoiceNumber: 'INV-1',
   customerId: '00000000-0000-4000-8000-000000000001',
   docType: 'INVOICE',
@@ -67,6 +68,7 @@ function open(path: string, client = new QueryClient({ defaultOptions: { queries
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/invoices" element={<InvoiceListPage />} />
+          <Route path="/invoices/:id/edit" element={<InvoiceFormPage />} />
           <Route path="/invoices/new" element={<InvoiceFormPage />} />
           <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
           <Route path="/credit-notes/:id" element={<InvoiceDetailPage />} />
@@ -144,10 +146,17 @@ describe('invoice settlement', () => {
     await user.clear(price);
     await user.type(price, '28.50');
     await act(async () => {
-      client.setQueryData(['invoices', 'detail', 'c1'], { ...credit, updatedAt: '2026-08-05T00:00:00Z' });
+      client.setQueryData(['invoices', 'detail', 'c1'], { ...credit, draftRevision: '1', notes: 'Remote', updatedAt: '2026-08-05T00:00:00Z' });
       await new Promise(resolve => window.setTimeout(resolve, 1));
     });
     expect(screen.getByLabelText('Unit price 1')).toHaveValue('28.50');
+    vi.mocked(api.updateInvoice).mockRejectedValueOnce({
+      isAxiosError: true, response: { status: 409, data: { code: 'DRAFT_REVISION_CONFLICT' } },
+    });
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(api.updateInvoice).toHaveBeenCalledWith('c1', '0', expect.anything());
+    expect(screen.getByLabelText('Unit price 1')).toHaveValue('28.50');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/draft has changed/i);
   });
 
   it('uses net due in detail and in the payment dialog, and blocks cancellation', async () => {
@@ -190,7 +199,7 @@ describe('invoice settlement', () => {
     await user.clear(price);
     await user.type(price, '20');
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
-    await waitFor(() => expect(api.updateInvoice).toHaveBeenCalledWith('c1', expect.objectContaining({
+    await waitFor(() => expect(api.updateInvoice).toHaveBeenCalledWith('c1', '0', expect.objectContaining({
       docType: 'CREDIT_NOTE', customerId: invoice.customerId, currency: 'EUR',
       lineItems: [expect.objectContaining({ unitPrice: '20' })],
     })));
@@ -362,7 +371,7 @@ it('preserves signed prices and fractional quantities for the server calculation
   const amounts = { lineItems: [{ unitPrice: '-0.50', quantity: '0.001' }] };
   await waitFor(() => expect(vi.mocked(api.previewTotals).mock.calls.at(-1)?.[0]).toMatchObject(amounts));
   await user.click(screen.getByRole('button', { name: 'Save draft' }));
-  await waitFor(() => expect(vi.mocked(api.updateInvoice).mock.calls.at(-1)?.[1]).toMatchObject(amounts));
+  await waitFor(() => expect(vi.mocked(api.updateInvoice).mock.calls.at(-1)?.[2]).toMatchObject(amounts));
 });
 
 it('hides cached balances and refund actions until the newly opened invoice and ledger arrive', async () => {
@@ -400,4 +409,33 @@ it('hides cached balances and refund actions until the newly opened invoice and 
   expect(screen.getByRole('button', { name: 'Refund' }).parentElement).toHaveTextContent('€15.00');
   expect(api.listReminders).toHaveBeenCalledOnce();
   expect(api.listPayments).toHaveBeenCalledOnce();
+});
+
+it('shows the customer belonging to the local draft across a remote customer change', async () => {
+  const client = new QueryClient();
+  const draft = { ...invoice, status: 'DRAFT' as const };
+  vi.mocked(api.getInvoice).mockResolvedValue(draft);
+  const user = open('/invoices/i1/edit', client);
+  await screen.findByDisplayValue('Client');
+  await user.type(screen.getByLabelText('Notes'), 'Local note');
+  await act(async () => {
+    client.setQueryData(['invoices', 'detail', 'i1'], {
+      ...draft, draftRevision: '1', customerId: '00000000-0000-4000-8000-000000000002',
+    });
+    await new Promise(resolve => window.setTimeout(resolve, 10));
+  });
+  expect(screen.getByLabelText('Customer')).toHaveValue('Client');
+});
+
+it('disables further writes on revision exhaustion', async () => {
+  vi.mocked(api.getInvoice).mockResolvedValue(credit);
+  vi.mocked(api.updateInvoice).mockRejectedValueOnce({
+    isAxiosError: true, response: { status: 409, data: { code: 'DRAFT_REVISION_EXHAUSTED' } },
+  });
+  const user = open('/credit-notes/c1/edit');
+  await screen.findByDisplayValue('100.00');
+  await user.type(screen.getByLabelText('Notes'), 'Local note');
+  await user.click(screen.getByRole('button', { name: 'Save draft' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/version limit/i);
+  expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
 });

@@ -18,8 +18,9 @@ afterEach(() => {
   clearAuth();
 });
 
-function expire() {
+function expire(attempts?: unknown[]) {
   api.defaults.adapter = (config) => {
+    attempts?.push([config.data, config.headers.get('X-Draft-Revision')]);
     if (config.headers.Authorization === 'Bearer rotated') {
       return Promise.resolve({
         config,
@@ -151,4 +152,16 @@ it('does not execute a cookie write queued behind another tab when the session c
   release();
   await expect(pending).rejects.toMatchObject({ code: 'ERR_CANCELED' });
   expect(adapter).not.toHaveBeenCalled();
+});
+
+it('preserves the exact draft and precondition across one same-session refresh', async () => {
+  setAuth('old', a);
+  const attempts: unknown[] = [];
+  expire(attempts);
+  vi.spyOn(axios, 'post').mockResolvedValue(response(a));
+  const payload = { notes: 'text', discountAmount: '99.99' };
+  const revision = '9007199254740995';
+  await api.put('/invoices/example', payload, { headers: { 'X-Draft-Revision': revision } });
+  const expected = [JSON.stringify(payload), revision];
+  expect(attempts).toEqual([expected, expected]);
 });
