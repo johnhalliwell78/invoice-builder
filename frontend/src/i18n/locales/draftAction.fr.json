@@ -1,0 +1,8 @@
+{
+  "reviewAction": "Ce brouillon a changé. Vérifiez la dernière version avant de réessayer.",
+  "unknownAction": "Résultat non confirmé. Vérifiez le document et l’historique des envois avant de réessayer.",
+  "previewError": "Aperçu de l’e-mail indisponible. Fermez cette fenêtre et réessayez.",
+  "refresh": "Recharger le document",
+  "maxLength": "Limitez le texte à {{limit}} caractères.",
+  "offline": "Vous êtes hors ligne. Reconnectez-vous et vérifiez le document avant de réessayer."
+}

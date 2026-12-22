@@ -1,3 +1,4 @@
+import '@/i18n/draftEditor';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useFieldArray, useForm, useWatch, type Control } from 'react-hook-form';

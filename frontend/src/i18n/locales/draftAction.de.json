@@ -1,0 +1,8 @@
+{
+  "reviewAction": "Dieser Entwurf wurde geändert. Prüfen Sie die aktuelle Version, bevor Sie es erneut versuchen.",
+  "unknownAction": "Das Ergebnis ist unbestätigt. Prüfen Sie vor einem neuen Versuch das Dokument und den Versandverlauf.",
+  "previewError": "Die E-Mail-Vorschau ist nicht verfügbar. Schließen Sie den Dialog und versuchen Sie es erneut.",
+  "refresh": "Dokument neu laden",
+  "maxLength": "Verwende höchstens {{limit}} Zeichen.",
+  "offline": "Sie sind offline. Stellen Sie die Verbindung wieder her und prüfen Sie das Dokument, bevor Sie es erneut versuchen."
+}

@@ -70,8 +70,8 @@ function OpenDialog({
   const fresh = preview.isFetchedAfterMount && preview.isSuccess ? preview.data : undefined;
   const stale = !isResend && (!editable || draftRevision !== opening.draftRevision ||
     (fresh && fresh.draftRevision !== opening.draftRevision));
-  const notice = problem ?? (stale ? 'draftEditor.reviewAction' :
-    preview.isError ? 'draftEditor.previewError' : undefined);
+  const notice = problem ?? (stale ? 'draftAction.reviewAction' :
+    preview.isError ? 'draftAction.previewError' : undefined);
   const ready = isResend || (!!fresh && initialized && !notice);
 
   const {
@@ -89,7 +89,7 @@ function OpenDialog({
   // A cached or late preview must never overwrite a hand-typed override.
   useEffect(() => {
     if (stale) {
-      setProblem(previous => previous ?? 'draftEditor.reviewAction');
+      setProblem(previous => previous ?? 'draftAction.reviewAction');
       return;
     }
     if (!fresh || initialized) return;
@@ -218,7 +218,7 @@ function OpenDialog({
           />
           {errors.subject && (
             <p id="send-subject-error" role="alert" className="text-xs text-destructive">
-              {t('draftEditor.maxLength', { limit: 255 })}
+              {t('draftAction.maxLength', { limit: 255 })}
             </p>
           )}
         </div>
@@ -234,7 +234,7 @@ function OpenDialog({
           />
           {errors.message && (
             <p id="send-message-error" role="alert" className="text-xs text-destructive">
-              {t('draftEditor.maxLength', { limit: 4000 })}
+              {t('draftAction.maxLength', { limit: 4000 })}
             </p>
           )}
         </div>

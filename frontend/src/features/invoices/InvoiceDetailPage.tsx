@@ -103,7 +103,7 @@ function InvoiceDetail({ id }: { id?: string }) {
       <div role="alert" className="space-y-2">
         <p className="text-destructive">{t('common.loadFailed')}</p>
         <Button variant="outline" disabled={detail.isFetching} onClick={() => void reload()}>
-          {t('draftEditor.refresh')}
+          {t('draftAction.refresh')}
         </Button>
       </div>
     );
@@ -154,7 +154,7 @@ function InvoiceDetail({ id }: { id?: string }) {
         <div className="mb-4 space-y-2" role="alert">
           <p>{t(actionProblem)}</p>
           <Button ref={refresh} variant="outline" disabled={detail.isFetching} onClick={() => void reload()}>
-            {t('draftEditor.refresh')}
+            {t('draftAction.refresh')}
           </Button>
         </div>
       )}

@@ -1,0 +1,8 @@
+{
+  "reviewAction": "This draft has changed. Review the latest version before trying again.",
+  "unknownAction": "The result is unconfirmed. Check the document and delivery history before trying again.",
+  "previewError": "Email preview unavailable. Close this dialog and try again.",
+  "refresh": "Reload document",
+  "maxLength": "Use at most {{limit}} characters.",
+  "offline": "You're offline. Reconnect and review the document before trying this action again."
+}
