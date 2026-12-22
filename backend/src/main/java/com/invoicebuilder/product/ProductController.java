@@ -8,6 +8,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -45,6 +48,17 @@ public class ProductController {
             @RequestParam(name = "activeOnly", required = false, defaultValue = "false") boolean activeOnly,
             @PageableDefault(size = 20, sort = "name", direction = Sort.Direction.ASC) Pageable pageable) {
         return ApiResponse.of(PageResponse.of(productService.list(query, activeOnly, pageable)));
+    }
+
+    public record SuggestionRequest(@NotBlank @Size(max = 500) String query) {}
+
+    // A line description may contain confidential work details. Keep the
+    // autocomplete input out of URLs, including reverse-proxy access logs.
+    @PostMapping("/suggestions")
+    @Operation(summary = "Look up active products for an invoice line")
+    public ApiResponse<PageResponse<ProductResponse>> suggestions(@Valid @RequestBody SuggestionRequest request) {
+        var page = PageRequest.of(0, 8, Sort.by("name", "id"));
+        return ApiResponse.of(PageResponse.of(productService.list(request.query().trim(), true, page)));
     }
 
     @GetMapping("/{id}")

@@ -5,6 +5,7 @@ import {
   deleteProduct,
   getProduct,
   listProducts,
+  suggestProducts,
   updateProduct,
   type ProductListParams,
   type ProductPayload,
@@ -24,9 +25,10 @@ export function useProductList(params: ProductListParams) {
 export function useProductSearch(query: string) {
   return useQuery({
     queryKey: [...KEY, 'search', query],
-    queryFn: () => listProducts({ q: query, activeOnly: true, size: 8, sort: 'name,asc' }),
-    enabled: query.trim().length > 0,
-    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => suggestProducts(query, signal),
+    enabled: query.trim().length > 0 && query.length <= 500,
+    gcTime: 0,
+    retry: false,
   });
 }
 

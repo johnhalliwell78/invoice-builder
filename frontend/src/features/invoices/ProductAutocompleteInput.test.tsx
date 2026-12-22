@@ -8,10 +8,10 @@ import type { UseFormRegisterReturn } from 'react-hook-form';
 import '@/i18n';
 
 vi.mock('@/api/products', () => ({
-  listProducts: vi.fn(),
+  suggestProducts: vi.fn(),
 }));
 
-import { listProducts, type Product } from '@/api/products';
+import { suggestProducts, type Product } from '@/api/products';
 import { ProductAutocompleteInput } from './ProductAutocompleteInput';
 
 const consulting: Product = {
@@ -48,7 +48,7 @@ function renderInput(onPick: (p: Product) => void) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(listProducts).mockResolvedValue({
+  vi.mocked(suggestProducts).mockResolvedValue({
     content: [consulting],
     page: 0,
     size: 8,
@@ -82,8 +82,8 @@ describe('ProductAutocompleteInput', () => {
     expect(await screen.findByRole('option')).toHaveTextContent('Consulting hour');
     expect(screen.getByRole('option')).toHaveTextContent('120.00');
     await waitFor(() =>
-      expect(listProducts).toHaveBeenCalledWith(
-        expect.objectContaining({ q: 'cons', activeOnly: true }),
+      expect(suggestProducts).toHaveBeenCalledWith(
+        'cons', expect.any(AbortSignal),
       ),
     );
   });

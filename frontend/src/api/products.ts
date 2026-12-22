@@ -35,6 +35,13 @@ export async function listProducts(params: ProductListParams): Promise<PageRespo
   return res.data.data;
 }
 
+export async function suggestProducts(query: string, signal: AbortSignal): Promise<PageResponse<Product>> {
+  const response = await api.post<ApiEnvelope<PageResponse<Product>>>(
+    '/api/v1/products/suggestions', { query }, { signal },
+  );
+  return response.data.data;
+}
+
 export async function getProduct(id: string): Promise<Product> {
   const res = await api.get<ApiEnvelope<Product>>(`/api/v1/products/${id}`);
   return res.data.data;
