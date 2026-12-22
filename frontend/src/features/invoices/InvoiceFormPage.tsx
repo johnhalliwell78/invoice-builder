@@ -81,8 +81,8 @@ function InvoiceForm({ id, docType }: { id?: string; docType: DocType }) {
     getValues,
     formState: { errors, isDirty, isSubmitting },
   } = form;
-  const editor = useDraftEditor(invoiceId, docType, form, saved => {
-    toast.success(t(isCredit ? 'creditNotes.updated' : isEstimate ? 'estimates.updated' : 'invoices.updated'));
+  const editor = useDraftEditor(invoiceId, docType, form, (saved, changed) => {
+    if (changed) toast.success(t(isCredit ? 'creditNotes.updated' : isEstimate ? 'estimates.updated' : 'invoices.updated'));
     navigate(`${base}/${saved.id}`);
   });
   const existing = editor.context.base;

@@ -7,6 +7,7 @@ import { useBlocker } from 'react-router-dom';
 import type { UseFormReturn } from 'react-hook-form';
 import type { SnapshotFrom } from 'xstate';
 
+import { WritePausedError } from '@/api/client';
 import { getInvoice } from '@/api/invoices';
 import { useInvoice, useUpdateInvoice } from '@/hooks/useInvoices';
 import { OfflineDraftError } from '@/hooks/useSessionMutation';
@@ -42,7 +43,7 @@ function accessFailure(error: unknown) {
 
 export function useDraftEditor(
   id: string | undefined, docType: DocType, form: UseFormReturn<FormValues>,
-  onSaved: (doc: Invoice) => void,
+  onSaved: (doc: Invoice, changed: boolean) => void,
 ) {
   const [session] = useState(() => useAuthStore.getState().session);
   const actor = useActorRef(editorMachine, { input: { id: id ?? '', docType } });
@@ -65,7 +66,12 @@ export function useDraftEditor(
     actor.getSnapshot().value !== 'retired', [actor, session]);
   const cache = useQueryClient();
   const detail = useInvoice(id, { refetchOnMount: 'always', retry: false });
-  const update = useUpdateInvoice(id ?? '');
+  const leaving = useRef(false);
+  const update = useUpdateInvoice(id ?? '', () => {
+    const state = actor.getSnapshot();
+    return current() && !leaving.current && state.value === 'saving' &&
+      (!state.context.automatic || (state.context.auto === 'on' && foreground()));
+  });
 
   useLayoutEffect(() => {
     active.current = true;
@@ -79,7 +85,6 @@ export function useDraftEditor(
   }, [actor, session]);
 
   const blocker = useBlocker(useCallback(() => !!id && current() && warn(actor.getSnapshot()), [actor, current, id]));
-  const leaving = useRef(false);
   useLayoutEffect(() => {
     leaving.current = blocker.state !== 'unblocked';
     if (leaving.current) actor.send({ type: 'PAUSE' });
@@ -209,6 +214,12 @@ export function useDraftEditor(
     if (!base) return;
     // Capture the body and precondition together before yielding for validation.
     const parsed = schema.safeParse(getValues());
+    if (!automatic && before.value === 'clean' && parsed.success && equivalent(parsed.data, fromInvoice(base))) {
+      // Exiting an already acknowledged draft must not increment its revision
+      // or create another audit entry.
+      onSaved(base, false);
+      return;
+    }
     if (!automatic) actor.send({ type: 'SAVE' });
     const valid = await trigger(undefined, { shouldFocus: !automatic });
     if (!current()) return;
@@ -236,7 +247,9 @@ export function useDraftEditor(
       if (!current()) return;
       const failure = accessFailure(err);
       const response = isAxiosError<ProblemDetail>(err) ? err.response : undefined;
-      if (response?.data?.code === 'CUSTOMER_NOT_FOUND') {
+      if (err instanceof WritePausedError) {
+        actor.send({ type: 'NOT_SENT' });
+      } else if (response?.data?.code === 'CUSTOMER_NOT_FOUND') {
         if (getValues().customerId === payload.customerId) {
           actor.send({ type: 'CUSTOMER_MISSING', id: payload.customerId });
         } else actor.send({ type: 'REJECTED' });
@@ -251,7 +264,7 @@ export function useDraftEditor(
     }
     if (!current() || actor.getSnapshot().value !== 'saving') return;
     actor.send({ type: 'ACK', doc });
-    if (!automatic && actor.getSnapshot().value === 'clean' && !leaving.current) onSaved(doc);
+    if (!automatic && actor.getSnapshot().value === 'clean' && !leaving.current) onSaved(doc, true);
   }
 
   const runAutomaticSave = useEffectEvent(() => { void save(true); });

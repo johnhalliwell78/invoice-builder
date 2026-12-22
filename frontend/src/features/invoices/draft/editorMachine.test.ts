@@ -255,4 +255,51 @@ describe('opt-in draft autosave', () => {
     expect(actor.getSnapshot().can({ type: 'ENABLE' })).toBe(true);
     expect(actor.getSnapshot().context.auto).toBe('off');
   });
+
+  it.each(['PAUSE', 'DISABLE'] as const)('drops quiet validation on %s and ignores its delayed result', type => {
+    const actor = enabled();
+    vi.advanceTimersByTime(2000);
+    actor.send({ type });
+    actor.send({ type: 'VALID', sequence: 1 });
+    vi.advanceTimersByTime(5000);
+    expect(actor.getSnapshot().value).toBe('dirty');
+    expect(actor.getSnapshot().can({ type: 'SAVE' })).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not unlock the timer with a stale opt-in read', () => {
+    const actor = pending();
+    actor.send({ type: 'ACK', doc: draft('1') });
+    actor.send({ type: 'EDIT' });
+    actor.send({ type: 'ENABLE' });
+    actor.send({ type: 'CHECKED', doc: draft() });
+    expect(actor.getSnapshot().context.auto).toBe('failed');
+    expect(actor.getSnapshot().context.base?.draftRevision).toBe('1');
+    expect(vi.getTimerCount()).toBe(0);
+    actor.send({ type: 'ENABLE' });
+    actor.send({ type: 'CHECKED', doc: draft('1', { status: 'SENT' }) });
+    expect(actor.getSnapshot().value).toBe('closed');
+    expect(actor.getSnapshot().can({ type: 'ENABLE' })).toBe(false);
+  });
+
+  it('keeps newer input manual after a rejection and never retries a lost reply', () => {
+    const actor = enabled();
+    vi.advanceTimersByTime(2000);
+    actor.send({ type: 'VALID', sequence: 1 });
+    actor.send({ type: 'EDIT' });
+    actor.send({ type: 'REJECTED' });
+    vi.advanceTimersByTime(4000);
+    expect(actor.getSnapshot().value).toBe('dirty');
+    expect(actor.getSnapshot().context.auto).toBe('paused');
+    actor.send({ type: 'ENABLE' });
+    actor.send({ type: 'CHECKED', doc: draft() });
+    vi.advanceTimersByTime(2000);
+    actor.send({ type: 'VALID', sequence: 2 });
+    actor.send({ type: 'UNKNOWN' });
+    actor.send({ type: 'READ', doc: draft('1') });
+    actor.send({ type: 'ENABLE' });
+    vi.advanceTimersByTime(5000);
+    expect(actor.getSnapshot().value).toBe('review');
+    expect(actor.getSnapshot().context.auto).toBe('manual');
+  });
 });

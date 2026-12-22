@@ -231,7 +231,7 @@ describe('invoice settlement', () => {
     await waitFor(() => expect(api.updateInvoice).toHaveBeenCalledWith('c1', '0', expect.objectContaining({
       docType: 'CREDIT_NOTE', customerId: invoice.customerId, currency: 'EUR',
       lineItems: [expect.objectContaining({ unitPrice: '20' })],
-    })));
+    }), expect.any(Function)));
     await screen.findByRole('button', { name: 'Issue credit note' });
   });
 
@@ -488,14 +488,14 @@ describe('draft editing', () => {
     await user.dblClick(save());
     await waitFor(() => expect(api.updateInvoice).toHaveBeenCalledTimes(1));
     await user.type(notes(), ' plus new typing');
-    expect(api.updateInvoice).toHaveBeenCalledWith('i1', '0', expect.objectContaining({ notes: 'First' }));
+    expect(api.updateInvoice).toHaveBeenCalledWith('i1', '0', expect.objectContaining({ notes: 'First' }), expect.any(Function));
     act(() => { done(draft('1', { notes: 'First' })); });
     await waitFor(() => expect(save()).toBeEnabled());
     expect(notes()).toHaveValue('First plus new typing');
     vi.mocked(api.updateInvoice).mockResolvedValueOnce(draft('2', { notes: 'First plus new typing' }));
     await user.click(save());
     await waitFor(() => expect(api.updateInvoice).toHaveBeenLastCalledWith(
-      'i1', '1', expect.objectContaining({ notes: 'First plus new typing' }),
+      'i1', '1', expect.objectContaining({ notes: 'First plus new typing' }), expect.any(Function),
     ));
     expect(api.updateInvoice).toHaveBeenCalledTimes(2);
   });
@@ -530,7 +530,7 @@ describe('draft editing', () => {
     vi.mocked(api.updateInvoice).mockResolvedValueOnce(draft('2', { notes: 'First now' }));
     await user.click(save());
     await waitFor(() => expect(api.updateInvoice).toHaveBeenLastCalledWith(
-      'i1', '1', expect.objectContaining({ notes: 'First now' }),
+      'i1', '1', expect.objectContaining({ notes: 'First now' }), expect.any(Function),
     ));
   });
 
@@ -682,7 +682,7 @@ describe('invoice autosave', () => {
     expect(api.updateInvoice).not.toHaveBeenCalled();
     await advance(1);
     expect(api.updateInvoice).toHaveBeenCalledTimes(1);
-    expect(api.updateInvoice).toHaveBeenCalledWith('i1', '0', expect.objectContaining({ notes: '9' }));
+    expect(api.updateInvoice).toHaveBeenCalledWith('i1', '0', expect.objectContaining({ notes: '9' }), expect.any(Function));
     expect(notes()).toHaveFocus();
     expect(screen.getByText('All changes saved')).toBeInTheDocument();
     await advance(5000);
@@ -702,7 +702,7 @@ describe('invoice autosave', () => {
       await advance(2300);
     }
     expect(api.updateInvoice).toHaveBeenCalledTimes(1);
-    expect(api.updateInvoice).toHaveBeenCalledWith('i1', '0', expect.objectContaining({ notes: 'First' }));
+    expect(api.updateInvoice).toHaveBeenCalledWith('i1', '0', expect.objectContaining({ notes: 'First' }), expect.any(Function));
     await act(async () => {
       done(draft('1', { notes: 'First' }));
       await Promise.resolve();
@@ -711,7 +711,7 @@ describe('invoice autosave', () => {
     await advance(1999);
     expect(api.updateInvoice).toHaveBeenCalledTimes(1);
     await advance(1);
-    expect(api.updateInvoice).toHaveBeenLastCalledWith('i1', '1', expect.objectContaining({ notes: 'Final' }));
+    expect(api.updateInvoice).toHaveBeenLastCalledWith('i1', '1', expect.objectContaining({ notes: 'Final' }), expect.any(Function));
     await advance(5000);
     expect(api.updateInvoice).toHaveBeenCalledTimes(2);
     expect(notes()).toHaveValue('Final');
@@ -750,5 +750,123 @@ describe('invoice autosave', () => {
     expect(api.updateInvoice).toHaveBeenCalledTimes(1);
     expect(toggle()).not.toBeChecked();
     expect(notes()).toHaveValue('First');
+  });
+
+  it('finishes a clean, autosaved draft without a redundant manual write', async () => {
+    await start();
+    const result = draft('1', { notes: 'Complete' });
+    vi.mocked(api.updateInvoice).mockResolvedValue(result);
+    vi.mocked(api.getInvoice).mockResolvedValue(result);
+    changeNote('Complete');
+    await advance(2000);
+    expect(screen.getByText('All changes saved')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await advance(3000);
+    expect(api.updateInvoice).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText('Notes')).toBeNull();
+  });
+
+  it('cancels on hide and checks the saved version before resuming', async () => {
+    await start();
+    changeNote('Mine');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    try {
+      visibility.mockReturnValue('hidden');
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      expect(toggle()).not.toBeChecked();
+      visibility.mockReturnValue('visible');
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      await advance(3000);
+      expect(api.updateInvoice).not.toHaveBeenCalled();
+      vi.mocked(api.getInvoice).mockRejectedValueOnce(new Error('Failed check'));
+      fireEvent.click(toggle());
+      await advance(3100);
+      expect(screen.getByText(/Could not verify the draft/)).toBeVisible();
+      expect(toggle()).not.toBeChecked();
+      vi.mocked(api.getInvoice).mockResolvedValueOnce(draft('1', { notes: 'Competing save' }));
+      fireEvent.click(toggle());
+      await advance(3100);
+      expect(notes()).toHaveValue('Mine');
+      expect(toggle()).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Review changes' })).toBeEnabled();
+      expect(api.updateInvoice).not.toHaveBeenCalled();
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  it('does not resume a timer if the user cancels leaving the draft', async () => {
+    await start();
+    changeNote('Mine');
+    await advance(1890);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await advance(2500);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    await advance(2500);
+    expect(toggle()).not.toBeChecked();
+    expect(notes()).toHaveValue('Mine');
+    expect(api.updateInvoice).not.toHaveBeenCalled();
+  });
+
+  it('can switch off while a PUT is pending without losing later edits or resuming', async () => {
+    await start();
+    let done!: (doc: Invoice) => void;
+    vi.mocked(api.updateInvoice).mockImplementationOnce(() => new Promise(resolve => { done = resolve; }));
+    changeNote('Sent');
+    await advance(2000);
+    changeNote('Newer');
+    fireEvent.click(toggle());
+    expect(screen.getByText(/last save may still finish/)).toBeVisible();
+    await act(async () => {
+      done(draft('1', { notes: 'Sent' }));
+      await Promise.resolve();
+    });
+    await advance(5000);
+    expect(api.updateInvoice).toHaveBeenCalledTimes(1);
+    expect(notes()).toHaveValue('Newer');
+    expect(toggle()).not.toBeChecked();
+    vi.mocked(api.getInvoice).mockResolvedValueOnce(draft('1', { notes: 'Sent' }));
+    vi.mocked(api.updateInvoice).mockResolvedValueOnce(draft('2', { notes: 'Newer' }));
+    fireEvent.click(toggle());
+    await advance(2000);
+    expect(api.updateInvoice).toHaveBeenLastCalledWith('i1', '1', expect.objectContaining({ notes: 'Newer' }), expect.any(Function));
+  });
+
+  it('keeps the acknowledged version when the follow-up refresh fails', async () => {
+    await start();
+    vi.mocked(api.updateInvoice)
+      .mockResolvedValueOnce(draft('1', { notes: 'First' }))
+      .mockResolvedValueOnce(draft('2', { notes: 'Next' }));
+    vi.mocked(api.getInvoice).mockRejectedValueOnce(new Error('Failed refresh'));
+    changeNote('First');
+    await advance(2000);
+    await advance(100);
+    expect(screen.getByText('All changes saved')).toBeVisible();
+    expect(notes()).toHaveValue('First');
+    expect(api.getInvoice).toHaveBeenCalledTimes(3);
+    changeNote('Next');
+    await advance(2000);
+    expect(api.updateInvoice).toHaveBeenCalledTimes(2);
+    expect(api.updateInvoice).toHaveBeenLastCalledWith('i1', '1', expect.objectContaining({ notes: 'Next' }), expect.any(Function));
+  });
+
+  it('never permits a delayed opt-in response to undo a later pause', async () => {
+    await start();
+    fireEvent.click(toggle());
+    let complete!: (doc: Invoice) => void;
+    vi.mocked(api.getInvoice).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    fireEvent.click(toggle());
+    changeNote('New');
+    const check = vi.mocked(api.getInvoice).mock.calls.at(-1)?.[1];
+    expect(check?.aborted).toBe(false);
+    fireEvent.click(toggle());
+    expect(check?.aborted).toBe(true);
+    await act(async () => {
+      complete(draft());
+      await Promise.resolve();
+    });
+    await advance(2500);
+    expect(toggle()).not.toBeChecked();
+    expect(api.updateInvoice).not.toHaveBeenCalled();
   });
 });

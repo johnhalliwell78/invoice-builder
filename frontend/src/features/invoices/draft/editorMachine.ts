@@ -22,7 +22,7 @@ type Event =
   | { type: 'APPLY'; revision: string; sequence: number }
   | { type: 'CUSTOMER_MISSING'; id: string }
   | { type: 'EDIT'; customer?: string }
-  | { type: 'ENABLE' | 'DISABLE' | 'PAUSE' | 'CHECK_FAILED' | 'QUIET' }
+  | { type: 'ENABLE' | 'DISABLE' | 'PAUSE' | 'CHECK_FAILED' | 'QUIET' | 'NOT_SENT' }
   | { type: 'UNAVAILABLE' | 'SAVE' | 'DISCARD' | 'REJECTED' | 'CONFLICT' | 'UNKNOWN'
       | 'READ_FAILED' | 'RETRY' | 'OFFLINE' | 'MISSING' | 'EXHAUSTED' | 'RETIRE' };
 
@@ -165,6 +165,10 @@ export const editorMachine = setup({
           target: 'customerMissing',
           actions: assign({ missingCustomer: ({ event }) => event.id }),
         },
+        NOT_SENT: [
+          { guard: ({ context }) => !!context.latest, target: 'review' },
+          { target: 'dirty', actions: 'pause' },
+        ],
         REJECTED: [
           { guard: ({ context }) => !!context.latest, target: 'review' },
           { guard: 'laterEdit', target: 'dirty', actions: 'pause' },

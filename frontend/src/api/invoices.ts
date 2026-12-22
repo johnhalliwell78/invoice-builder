@@ -1,7 +1,7 @@
 import { revision } from '@/lib/draftRevision';
 import axios from 'axios';
 import { z } from 'zod';
-import { api } from './client';
+import { api, WritePausedError } from './client';
 import type { ApiEnvelope, DocType, Invoice, InvoiceListItem, InvoiceStatus, PageResponse, PreviewTotals, PublicSettlement, Settlement } from '@/types/api';
 
 // Only the legacy fields allow JSON numbers. Bound them before rendering or converting to cents.
@@ -163,8 +163,12 @@ export async function createInvoice(payload: InvoicePayload): Promise<Invoice> {
   return checkedDetail(res.data.data);
 }
 
-export async function updateInvoice(id: string, draftRevision: string, payload: InvoicePayload): Promise<Invoice> {
-  const res = await api.put<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}`, payload, draftHeaders(draftRevision));
+export async function updateInvoice(
+  id: string, draftRevision: string, payload: InvoicePayload, canDispatch?: () => boolean,
+): Promise<Invoice> {
+  if (canDispatch && !canDispatch()) throw new WritePausedError();
+  const config = { ...draftHeaders(draftRevision), canDispatch };
+  const res = await api.put<ApiEnvelope<Invoice>>(`/api/v1/invoices/${id}`, payload, config);
   return checkedDetail(res.data.data);
 }
 

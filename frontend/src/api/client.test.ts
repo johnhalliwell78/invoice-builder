@@ -165,3 +165,22 @@ it('preserves the exact draft and precondition across one same-session refresh',
   const expected = [JSON.stringify(payload), revision];
   expect(attempts).toEqual([expected, expected]);
 });
+
+it('rechecks permission to dispatch after refresh without interrupting other calls', async () => {
+  setAuth('old', a);
+  const { updateInvoice } = await import('./invoices');
+  const attempts: unknown[] = [];
+  expire(attempts);
+  let allowed = true;
+  const values = { customerId: 'customer', currency: 'EUR', issueDate: '2026-12-01', dueDate: '2026-12-31', lineItems: [] };
+  vi.spyOn(axios, 'post').mockImplementation(() => {
+    allowed = false;
+    return Promise.resolve(response(a));
+  });
+  await expect(updateInvoice('i1', '0', values, () => allowed)).rejects.toThrow('Write paused');
+  expect(attempts).toHaveLength(1);
+  await expect(updateInvoice('i1', '0', values, () => allowed)).rejects.toThrow('Write paused');
+  expect(attempts).toHaveLength(1);
+  await expect(api.get('/other')).resolves.toHaveProperty('data', 'ok');
+  expect(useAuthStore.getState().user).toEqual(a);
+});

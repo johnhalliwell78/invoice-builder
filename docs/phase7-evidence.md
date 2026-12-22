@@ -15,6 +15,15 @@ Use the temporary issuer project with synthetic accounts and local Mailpit. Star
 5. Confirm Send against a fresh preview. Check [Mailpit](http://127.0.0.1:18026) and open the recipient link in an isolated profile. Check €142.80 due. Use only synthetic mailboxes.
 6. Repeat with an estimate. On an issued invoice create a draft credit. Edit it in another tab and try Issue on the original view. Check that the original debt is unchanged. Reload the document, review the amount and issue the current note.
 
+## Optional autosave
+
+In an existing ordinary invoice draft, select **Autosave this draft**. The editor checks the current version before enabling the option. Enter a note and stop typing for two seconds. Confirm **All changes saved** while focus stays on the field. The default is off for every newly opened editor. Creation, estimates and credit notes stay manual. Enabling the option neither creates an invoice nor reserves a number.
+
+- An automatic update replaces the whole document. Ten edits spaced 100 ms apart produced one accepted update after the quiet period. Equal decimal values and reverting to the saved input produce no automatic update. Further edits during a PUT stay local until its response. One subsequent save can use the acknowledged version after another quiet period.
+- Each accepted PUT increments the revision and adds an UPDATE entry to the invoice audit. An explicit exit from a clean, saved form sends no second PUT. One same-session token renewal can cause two identical HTTP attempts with one accepted write. Disabling the feature stops any pending retry. A request already sent can still commit.
+- Invalid inputs, leaving, hiding the tab or losing connectivity pause the timer. Returning to the page or reconnecting alone never writes. Opt in again for a fresh version check. A changed version, a lost response or a failed read needs attention. Retry the read or resolve the conflict, then explicitly confirm the latest version or save the reviewed result manually.
+- The editor has no offline queue. Draft changes exist only in memory until the server accepts a write. Use the manual workflow by leaving the checkbox off. Before closing a page with a pending save, inspect its status and be prepared to check the server copy.
+
 ## Boundaries and recovery
 
 - The guard protects a full draft replacement. A snapshot includes its tenant-scoped ordered lines in one database read. A new copy, conversion, recurring draft or credit starts at zero. The service rechecks eligibility after taking each write lock. Issue locks the credit before its source and checks the remaining debt again.
@@ -38,6 +47,7 @@ Counts below refer to whole suites at each milestone. Integration tests are incl
 | P7.4 | — | — | 384 | 29 | Three-way decisions, preview cancellation, repeated conflict, no PUT on Apply. Fixed missing tax and text fields, ambiguous customers, stale lists after accepting without PUT and retry of failed local totals. |
 | P7.5 | 345 | 115 | 387 | 39 | Independent issuers, closing races, stale money decisions, accessibility and the isolated example. Fixed false dirtiness, message validation and a stalled post-Send refresh. |
 | P7.6 · opt-in | — | — | 401 | 42 | 135 focused tests. Ten keystrokes, one update after two quiet seconds. A delayed first response plus later edits produced two updates with revisions 0 and 1. No auto-create, estimate or credit writes. |
+| P7.6 · recovery | — | — | 412 | 48 | 146 focused tests. Fixed a duplicate clean exit and a retry after disabling during 401 refresh. Verified cancelled navigation, offline, hidden, account replacement, failed reads and one explicit save after conflict. |
 
 ### Manual release checks
 

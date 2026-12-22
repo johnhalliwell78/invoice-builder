@@ -4,7 +4,12 @@ import type { ApiEnvelope, AuthResponse, ProblemDetail } from '@/types/api';
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
 
+export class WritePausedError extends Error {
+  constructor() { super('Write paused'); }
+}
+
 interface RetriableConfig extends InternalAxiosRequestConfig {
+  canDispatch?: () => boolean;
   _retry?: boolean;
   _session?: number;
 }
@@ -113,6 +118,9 @@ api.interceptors.response.use(
       throw new axios.CanceledError('Session changed');
     }
     if (useAuthStore.getState().session !== session) throw new axios.CanceledError('Session changed');
+    // A 401 did not commit. Permission for a new attempt can disappear
+    // while this request waits for a shared refresh or another tab.
+    if (original.canDispatch && !original.canDispatch()) throw new WritePausedError();
     return api(original);
   },
 );

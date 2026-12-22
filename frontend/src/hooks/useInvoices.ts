@@ -66,12 +66,12 @@ export function useCreateInvoice() {
   });
 }
 
-export function useUpdateInvoice(id: string) {
+export function useUpdateInvoice(id: string, canDispatch: () => boolean) {
   const qc = useQueryClient();
   return useSessionMutation({
     draft: true,
     mutationFn: ({ draftRevision, payload }: { draftRevision: string; payload: InvoicePayload }) =>
-      updateInvoice(id, draftRevision, payload),
+      updateInvoice(id, draftRevision, payload, canDispatch),
     // An acknowledged write stays acknowledged if a subsequent GET fails.
     onSuccess: () => { void invalidateDocuments(qc); },
   });
