@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - 'frontend/**'
+      - 'docker/Dockerfile.frontend'
       - '.github/workflows/ci-frontend.yml'
   pull_request:
     branches: [main]
     paths:
       - 'frontend/**'
+      - 'docker/Dockerfile.frontend'
       - '.github/workflows/ci-frontend.yml'
   workflow_dispatch:
 
@@ -41,11 +43,10 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          # Lockfile is intentionally untracked; key the cache on the manifest.
-          cache-dependency-path: frontend/package.json
+          cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: Lint
         run: pnpm lint
@@ -103,8 +104,5 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            VITE_API_URL=https://api.invoicebuilder.example
-            VITE_WS_URL=wss://api.invoicebuilder.example/ws
           cache-from: type=gha
           cache-to: type=gha,mode=max

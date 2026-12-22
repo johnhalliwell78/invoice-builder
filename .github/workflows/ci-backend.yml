@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - 'backend/**'
+      - 'docker/Dockerfile.backend'
       - '.github/workflows/ci-backend.yml'
   pull_request:
     branches: [main]
     paths:
       - 'backend/**'
+      - 'docker/Dockerfile.backend'
       - '.github/workflows/ci-backend.yml'
   workflow_dispatch:
 
@@ -80,6 +82,9 @@ jobs:
 
       - name: Build & test
         run: ./gradlew --no-daemon check
+
+      - name: Require all integration tests to run
+        run: python3 scripts/check-integration-results.py
 
       - name: Coverage report
         run: ./gradlew --no-daemon jacocoTestReport

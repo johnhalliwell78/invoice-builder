@@ -24,7 +24,8 @@ frontend/dist-ssr/
 frontend/.vite/
 frontend/coverage/
 frontend/*.local
-frontend/pnpm-lock.yaml
+frontend/playwright-report/
+frontend/test-results/
 
 # --- Env / Secrets ---
 .env

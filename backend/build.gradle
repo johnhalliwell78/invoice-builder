@@ -33,12 +33,13 @@ dependencies {
     implementation libs.spring.boot.starter.websocket
     implementation libs.spring.boot.starter.mail
     implementation libs.spring.boot.starter.actuator
+    runtimeOnly libs.micrometer.registry.prometheus
 
     // API docs
     implementation libs.springdoc.openapi
 
     // Database
-    runtimeOnly libs.postgresql
+    implementation libs.postgresql
     implementation libs.liquibase.core
 
     // JWT
