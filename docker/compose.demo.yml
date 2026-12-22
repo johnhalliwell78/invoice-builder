@@ -1,0 +1,148 @@
+# Single-purpose synthetic recipient demo. Keep the development stack private.
+name: invoice-demo
+
+x-bounded-service: &bounded
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: "5m"
+      max-file: "2"
+
+services:
+  postgres:
+    <<: *bounded
+    image: postgres:16-alpine
+    mem_limit: 320m
+    networks: [data]
+    volumes: [demo-db:/var/lib/postgresql/data]
+    environment:
+      POSTGRES_DB: invoice_demo
+      POSTGRES_USER: demo_owner
+      POSTGRES_PASSWORD: ${DEMO_DB_PASSWORD:?Set a dedicated random database password}
+    healthcheck:
+      test: [CMD, pg_isready, -U, demo_owner, -d, invoice_demo]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  redis:
+    <<: *bounded
+    image: redis:7-alpine
+    mem_limit: 64m
+    command: [redis-server, --maxmemory, 32mb, --maxmemory-policy, allkeys-lru]
+    networks: [data]
+    tmpfs: [/data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  backend:
+    <<: *bounded
+    image: ${DEMO_BACKEND_IMAGE:?Set a tested backend image}
+    mem_limit: 896m
+    # Keep both internal endpoints on recreate with Compose v2.19.
+    networks:
+      app:
+        priority: 100
+      data: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      REMINDER_MODE: "off"
+      JAVA_OPTS: -Xmx448m -XX:ActiveProcessorCount=2 -XX:+ExitOnOutOfMemoryError
+      DATABASE_URL: jdbc:postgresql://postgres:5432/invoice_demo
+      DATABASE_USER: demo_owner
+      DATABASE_PASSWORD: ${DEMO_DB_PASSWORD:?Set a dedicated random database password}
+      JWT_SECRET: ${DEMO_JWT_SECRET:?Set a dedicated random signing secret}
+      REDIS_HOST: redis
+      PUBLIC_BASE_URL: https://${DEMO_HOST:-localhost}
+      OAUTH2_SUCCESS_REDIRECT: https://${DEMO_HOST:-localhost}/auth/oauth2/callback
+      CORS_ORIGINS: https://${DEMO_HOST:-localhost}
+      MAIL_HOST: 127.0.0.1
+      SENDGRID_API_KEY: ""
+      STRIPE_SECRET_KEY: ""
+      STRIPE_WEBHOOK_SECRET: ""
+    healthcheck:
+      interval: 5s
+      timeout: 4s
+      retries: 24
+  reset:
+    <<: *bounded
+    image: postgres:16-alpine
+    user: postgres
+    mem_limit: 48m
+    networks: [data]
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: demo_owner
+      PGDATABASE: invoice_demo
+      PGPASSWORD: ${DEMO_DB_PASSWORD:?Set a dedicated random database password}
+      PGCONNECT_TIMEOUT: 5
+    volumes:
+      - ./demo/seed.sql:/demo/seed.sql:ro
+    # Seed after Liquibase and reset at midnight UTC. A failed seed prevents
+    # the first edge startup and leaves the last committed fixture intact.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        while true; do
+          psql -X -v ON_ERROR_STOP=1 -f /demo/seed.sql
+          touch /tmp/seeded
+          sleep "$$((86400 - $$(date +%s) % 86400))"
+        done
+    healthcheck:
+      test: [CMD, test, -f, /tmp/seeded]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+  frontend:
+    <<: *bounded
+    image: ${DEMO_FRONTEND_IMAGE:?Set a tested same-origin frontend image}
+    mem_limit: 64m
+    environment:
+      NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: "1"
+    networks: [app]
+    healthcheck:
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  edge:
+    <<: *bounded
+    image: caddy:2.11.9-alpine
+    mem_limit: 96m
+    networks:
+      public:
+        priority: 100
+      app: {}
+    depends_on:
+      reset:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    environment:
+      DEMO_HOST: ${DEMO_HOST:-localhost}
+    ports:
+      - "${DEMO_BIND_IP:-127.0.0.1}:${DEMO_HTTP_PORT:-18081}:80"
+      - "${DEMO_BIND_IP:-127.0.0.1}:${DEMO_TLS_PORT:-18443}:443"
+    volumes:
+      - ./demo/Caddyfile:/etc/caddy/Caddyfile:ro
+      - demo-tls:/data
+
+volumes:
+  demo-db:
+  demo-tls:
+
+networks:
+  public:
+  app:
+    internal: true
+  data:
+    internal: true

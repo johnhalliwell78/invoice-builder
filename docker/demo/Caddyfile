@@ -1,0 +1,42 @@
+{
+	admin off
+}
+
+{$DEMO_HOST} {
+	header {
+		Referrer-Policy no-referrer
+		X-Content-Type-Options nosniff
+		X-Robots-Tag "noindex, nofollow"
+		# Sonner inserts an empty stylesheet and then its pinned CSS at startup.
+		Content-Security-Policy "default-src 'self'; style-src 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' 'sha256-Od9mHMH7x2G6QuoV3hsPkDCwIyqbg2DX3F5nLeCYQBc='; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+	}
+
+	@write not method GET HEAD
+	@query expression `{http.request.uri.query} != ""`
+	@asset path_regexp ^/assets/[a-zA-Z0-9_.-]+[.](js|css|woff2?)$
+	route {
+		respond @write 404
+		respond @query 404
+		redir / /i/example-eur-100 302
+		handle /i/example-eur-100 {
+			rewrite * /index.html
+			reverse_proxy frontend:80
+		}
+		handle @asset {
+			reverse_proxy frontend:80
+		}
+		handle /api/v1/public/invoices/example-eur-100 {
+			header Cache-Control no-store
+			# Forward a constant target and discard any incoming credentials.
+			rewrite * /api/v1/public/invoices/example-eur-100?
+			reverse_proxy backend:8080 {
+				header_up -Cookie
+				header_up -Authorization
+				header_up -X-API-Key
+				header_up -Forwarded
+				header_up -X-Forwarded-Prefix
+			}
+		}
+		respond 404
+	}
+}

@@ -1,0 +1,7 @@
+# Browser convenience for loopback only. Keep this override off the public host.
+services:
+  edge:
+    environment:
+      DEMO_HOST: "localhost, http://127.0.0.1:8081"
+    ports:
+      - "127.0.0.1:18082:8081"
