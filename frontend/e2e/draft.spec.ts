@@ -462,3 +462,59 @@ test('leaving detail while refreshing a 401 never repeats Delete', async ({ page
   await expect(button(page, 'Delete')).toBeEnabled();
   expect(await a.read()).toMatchObject({ status: 'DRAFT', draftRevision: '0' });
 });
+
+test('equal totals still require choosing the currency and ordered signed lines together', async ({ page, request }) => {
+  const a = await fixture(request);
+  const base = {
+    customerId: a.customerId, currency: 'EUR', issueDate: '2026-12-18', dueDate: '2030-01-01',
+    lineItems: [
+      { description: 'Design', quantity: '1', unitPrice: '110' },
+      { description: 'Allowance', quantity: '1', unitPrice: '-10' },
+    ],
+  };
+  const url = api + a.path;
+  const replace = (revision: string, data: object) => request.put(url, {
+    headers: { ...a.headers, 'X-Draft-Revision': revision }, data,
+  });
+  expect((await replace('0', base)).status()).toBe(200);
+  const notes = await edit(page, a);
+  await page.getByLabel('Unit price 1', { exact: true }).fill('120');
+  await page.getByLabel('Unit price 2', { exact: true }).fill('-20');
+  await notes.fill('Keep my delivery note');
+  await expect(page.getByRole('status', { name: 'Total' })).toContainText('€100.00');
+  const latest = [
+    { description: 'Allowance', quantity: '1', unitPrice: '-10', taxRate: '0', discountPercent: '0' },
+    { description: 'Design', quantity: '2', unitPrice: '50', taxRate: '10', discountPercent: '0' },
+  ];
+  expect((await replace('1', { ...base, currency: 'USD', lineItems: latest })).status()).toBe(200);
+
+  await button(page, 'Save draft').click();
+  await button(page, 'Review changes').click();
+  const group = page.getByRole('group', { name: 'Customer, dates and line items' });
+  await expect(group.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(button(page, 'Apply to form')).toBeDisabled();
+  const selected = page.waitForResponse(r => r.url() === api + '/invoices/preview-totals' &&
+    r.request().method() === 'POST' &&
+    (r.request().postDataJSON() as { lineItems: typeof latest }).lineItems[0].description === 'Allowance');
+  await group.getByRole('radio', { name: 'Latest' }).check();
+  const preview = await selected;
+  expect(preview.request().postDataJSON()).toEqual({ discountAmount: '0', lineItems: latest });
+  expect(await preview.json()).toMatchObject({ data: { subtotal: '90.00', taxTotal: '10.00', total: '100.00' } });
+  await expect(page.getByRole('status', { name: 'Selected result' })).toContainText('$100.00 USD');
+  await button(page, 'Apply to form').click();
+  await expect(page.locator('#invoice-currency')).toHaveValue('USD');
+  await expect(notes).toHaveValue('Keep my delivery note');
+  expect(await a.read()).toMatchObject({ draftRevision: '2' });
+
+  const save = page.waitForRequest(r => r.method() === 'PUT' && r.url() === url);
+  await button(page, 'Save draft').click();
+  const write = await save;
+  expect(write.headers()['x-draft-revision']).toBe('2');
+  expect(write.postDataJSON()).toMatchObject({ currency: 'USD', notes: 'Keep my delivery note' });
+  expect((write.postDataJSON() as { lineItems: typeof latest }).lineItems).toEqual(latest);
+  await expect(page).toHaveURL(web + a.path);
+  expect(await a.read()).toMatchObject({
+    draftRevision: '3', currency: 'USD', total: 100, taxTotal: 10,
+    lineItems: [{ description: 'Allowance', unitPrice: -10 }, { description: 'Design', unitPrice: 50 }],
+  });
+});
