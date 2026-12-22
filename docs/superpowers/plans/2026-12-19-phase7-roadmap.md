@@ -1,6 +1,6 @@
 # Phase 7 · Protecting draft edits across tabs
 
-**Proposed roadmap · 19 December 2026 · Decision pending.** [Working-tree evidence](../../codebase-snapshot-2026-12-19.md) · [Phase 6 results](../../phase6-evidence.md#final-results) · [Contributor guide](../../../AGENTS.md)
+**19 December 2026 · Direction A selected.** [Delivery and verification](../../phase7-evidence.md) · [Working-tree evidence](../../codebase-snapshot-2026-12-19.md) · [Phase 6 results](../../phase6-evidence.md#final-results) · [Contributor guide](../../../AGENTS.md)
 
 **Goal** — Two people can correct the same draft without silently losing either person's work. An issuer can see which version will be sent, deleted or applied as credit. A conflict must leave the last saved amounts intact until a person explicitly reviews and saves a new version.
 
@@ -8,7 +8,9 @@
 
 **Budget** — One developer, 8 focused hours a week for 10 weeks. A two-tab demonstration at 16 hours, a complete manual workflow at 48 hours, up to 24 hours of optional improvements and 8 hours reserved for release checks and fixes. All exercises use synthetic data on loopback. Added paid services budgeted at **US$0/month**.
 
-**Decision requested** — Choose the product direction. A assumes a coordinated change to four write operations on the disposable local stack. All work below is proposed. A required revision is a breaking change for older writers. The project has API key support ([integration guide](../../integrations.md#api-keys)). Clients outside this tree are **UNVERIFIED**.
+**Decision** — Deliver A on the disposable local stack. The four write operations require a coordinated upgrade of issuer clients, API key integrations and the backend. [Migration notes](../../integrations.md#draft-writes-with-an-api-key-or-bearer-token) cover the breaking change. Writers outside this repository remain unverified.
+
+The schedule and file references below record the design at approval. The [release record](../../phase7-evidence.md) describes the final implementation, test results and local rollback. The 80-hour allocation is a planning estimate.
 
 ## Approaches
 
@@ -39,7 +41,7 @@ Start from the [local registration screen](http://127.0.0.1:15173/register) afte
 | 5 | Try a Send opened before the correction, then reopen and confirm the current draft. | Stale Send creates no email, token or status change. The valid send produces one Mailpit message in this fixture. The anonymous recipient sees 142.80, no revision and no issuer requests. |
 | 6 | Repeat with an estimate and a credit note. Try another tenant's ID with a syntactically valid revision. | Estimate uses Send. A stale Issue leaves the source balance unchanged. A valid Issue rechecks the current debt. Cross-tenant requests return the existing missing-document response. |
 
-## Proposed design and boundaries
+## Design and boundaries
 
 ### 1. Read a coherent snapshot
 
@@ -128,7 +130,7 @@ Pause on invalid input, hidden tab, offline status, pending navigation, conflict
 
 ### 6. Stack choices
 
-Technology references throughout this proposal were checked on 19 December 2026. Exact compatible pins are **VERIFY** items for an approved implementation. No package change is needed to evaluate the proposal.
+The verified implementation pins `xstate@5.33.5` and `@xstate/react@6.1.0`. See the [dependency experiment](../../phase7-evidence.md#dependency-decision) and [route measurements](../../phase7-evidence.md#state-coverage-and-scale).
 
 | Proposed tool | Concrete use | Alternative and exit condition |
 |---|---|---|
@@ -185,81 +187,81 @@ flowchart LR
 
 `codex/draft-revision` · Existing Spring, Liquibase and PostgreSQL. No new runtime.
 
-- [ ] **2 h** — In new `T/it/DraftRevisionIT.java` and `E/draft.spec.ts`, replay steps 1–3 before changing production code. Record status, stored price, note and audit count. Capture the unchanged production build size, loaded editor and recipient scripts and 1/100-line timing baseline for P7.3 and P7.7. Inventory direct writers with `rg -n 'issue-credit-note|/send|invoiceService\.(update|delete|send|issueCreditNote)|request\.(put|delete)' backend/src frontend docker`. If the prediction fails, inspect the actual outcome and reassess the direction before changing production code.
-- [ ] **2 h** — Add `L/0025-draft-revision.yaml` to the master, the counter to `J/invoice/Invoice.java` and its string projection to `J/invoice/dto/InvoiceResponse.java`. Use `T/it/MigrationSmokeIT.java` for the current schema and `DraftRevisionIT` for fresh creation and derived drafts. Exercise a populated upgrade from the last `0024` changeset in an isolated schema following `T/it/ReminderMigrationIT.java:21-36`. Every existing and new document reads zero before its first edit.
-- [ ] **2 h** — Update `J/invoice/InvoiceRepository.java`, `InvoiceService.java` and `J/recurring/RecurringInvoiceService.java` for coherent reads. Track every accepted replacement already in this additive stage. Regenerate the contract. Race line-only changes against reads. Accept only matched revision, order, fields and totals. An equal-total edit advances the revision.
-- [ ] **2 h** — Run `B0`, `B`, `F` and `C` below. Record the pre-fix stale result separately. Re-enable the stale rejection assertion with P7.1, leaving no skipped or intentionally failing tests in the release suite. Show two consecutive revisions locally. Roll back application reads while retaining the additive column in the disposable schema.
+- [x] **2 h** — In new `T/it/DraftRevisionIT.java` and `E/draft.spec.ts`, replay steps 1–3 before changing production code. Record status, stored price, note and audit count. Capture the unchanged production build size, loaded editor and recipient scripts and 1/100-line timing baseline for P7.3 and P7.7. Inventory direct writers with `rg -n 'issue-credit-note|/send|invoiceService\.(update|delete|send|issueCreditNote)|request\.(put|delete)' backend/src frontend docker`. If the prediction fails, inspect the actual outcome and reassess the direction before changing production code.
+- [x] **2 h** — Add `L/0025-draft-revision.yaml` to the master, the counter to `J/invoice/Invoice.java` and its string projection to `J/invoice/dto/InvoiceResponse.java`. Use `T/it/MigrationSmokeIT.java` for the current schema and `DraftRevisionIT` for fresh creation and derived drafts. Exercise a populated upgrade from the last `0024` changeset in an isolated schema following `T/it/ReminderMigrationIT.java:21-36`. Every existing and new document reads zero before its first edit.
+- [x] **2 h** — Update `J/invoice/InvoiceRepository.java`, `InvoiceService.java` and `J/recurring/RecurringInvoiceService.java` for coherent reads. Track every accepted replacement already in this additive stage. Regenerate the contract. Race line-only changes against reads. Accept only matched revision, order, fields and totals. An equal-total edit advances the revision.
+- [x] **2 h** — Run `B0`, `B`, `F` and `C` below. Record the pre-fix stale result separately. Re-enable the stale rejection assertion with P7.1, leaving no skipped or intentionally failing tests in the release suite. Show two consecutive revisions locally. Roll back application reads while retaining the additive column in the disposable schema.
 
 ### P7.1 · Reject a stale replacement · 8 h
 
 `codex/draft-conditional-update` · First user-visible checkpoint. No automatic reconciliation.
 
-- [ ] **3 h** — Test missing, malformed, repeated and stale headers, a valid foreign ID, same-value PUT, two independent transactions starting on the same revision and a rolled-back write. Add a shared header parser in `J/invoice/DraftRevision.java` and check the expected value against the locked document, update `InvoiceController.java`, `InvoiceService.java`, `J/common/exception/ErrorCode.java` and `J/config/SecurityConfig.java`. Expect one 200, one 409, one revision increment and one update audit for a competing pair.
-- [ ] **3 h** — Extend `frontend/scripts/generate-contract.mjs`, `F/types/api.ts`, `F/api/invoices.ts`, `F/hooks/useInvoices.ts`, `F/features/invoices/InvoiceFormPage.tsx` and `E/fixtures.ts`. Require a valid revision on private detail, preserve GET alongside PUT, bind it when the form accepts its data, show a localized stale message with a deliberate discard/reload option. Keep the input and its original revision on failure. Update direct callers in `T/it/InvoiceSettlementIT.java` and use returned revisions in fixtures.
-- [ ] **2 h** — Run `B0`, `F0`, `B`, `F` and `C`. Show both tabs and the unchanged newer price after rejection. Verify a CORS preflight and an old headerless client. If adoption fails, pause guarded deployment and keep the local test environment isolated. Never attach an unseen revision to make the error disappear.
+- [x] **3 h** — Test missing, malformed, repeated and stale headers, a valid foreign ID, same-value PUT, two independent transactions starting on the same revision and a rolled-back write. Add a shared header parser in `J/invoice/DraftRevision.java` and check the expected value against the locked document, update `InvoiceController.java`, `InvoiceService.java`, `J/common/exception/ErrorCode.java` and `J/config/SecurityConfig.java`. Expect one 200, one 409, one revision increment and one update audit for a competing pair.
+- [x] **3 h** — Extend `frontend/scripts/generate-contract.mjs`, `F/types/api.ts`, `F/api/invoices.ts`, `F/hooks/useInvoices.ts`, `F/features/invoices/InvoiceFormPage.tsx` and `E/fixtures.ts`. Require a valid revision on private detail, preserve GET alongside PUT, bind it when the form accepts its data, show a localized stale message with a deliberate discard/reload option. Keep the input and its original revision on failure. Update direct callers in `T/it/InvoiceSettlementIT.java` and use returned revisions in fixtures.
+- [x] **2 h** — Run `B0`, `F0`, `B`, `F` and `C`. Show both tabs and the unchanged newer price after rejection. Verify a CORS preflight and an old headerless client. If adoption fails, pause guarded deployment and keep the local test environment isolated. Never attach an unseen revision to make the error disappear.
 
 ### P7.2 · Protect final actions · 8 h
 
 `codex/draft-action-guards` · Reuse P7.1. Include email-suppressed sends and real local caller migrations.
 
-- [ ] **2 h** — Add `T/it/DraftActionsIT.java` with both transaction orders for update versus Delete, Send and Issue. Extend `J/invoice/InvoiceController.java`, `InvoiceService.java`, `dto/EmailPreviewResponse.java` and `J/recurring/RecurringInvoiceService.java`. Recheck source eligibility even when the note revision matches. Run concurrent settlement and credit tests.
-- [ ] **2 h** — Pin action snapshots in `F/features/invoices/InvoiceDetailPage.tsx` and `SendInvoiceDialog.tsx`. Extend `F/api/invoices.ts`, `F/hooks/useInvoices.ts`, the contract script and `SendInvoiceDialog.test.tsx`. Require matching preview and captured revision. Prove a delayed preview cannot clobber typed overrides. Reconfirm after a conflict. Keep Resend unaffected.
-- [ ] **2 h** — Migrate `T/invoice/InvoiceService{Send,CreditNote}Test.java`, `T/recurring/RecurringInvoiceServiceTest.java`, `T/it/{InvoiceHttpIT,InvoiceSettlementIT,RecurringSweepIT,ReminderOutboxIT}.java`, `E/{fixtures,cashFixture,invoice.spec}.ts` and `docker/reminders/check.py:51-58`. Test an edit between recurring creation and send. Document header examples and errors in `docs/integrations.md`. Review the regenerated OpenAPI diff for all four commands and email preview. In the two-step fixtures (`E/fixtures.ts:114-122`), chain the revision returned by PUT into Send or Issue. Never assume zero after an edit.
-- [ ] **2 h** — Run `B1`, `F0`, `B`, `F`, `C` and `R`. Show stale Send generating zero Mailpit messages, then one valid send. Verify no stale credit or audit, including concurrent payment on the source. Roll back the coordinated local client/server pair only with writers paused. Preserve the schema.
+- [x] **2 h** — Add `T/it/DraftActionsIT.java` with both transaction orders for update versus Delete, Send and Issue. Extend `J/invoice/InvoiceController.java`, `InvoiceService.java`, `dto/EmailPreviewResponse.java` and `J/recurring/RecurringInvoiceService.java`. Recheck source eligibility even when the note revision matches. Run concurrent settlement and credit tests.
+- [x] **2 h** — Pin action snapshots in `F/features/invoices/InvoiceDetailPage.tsx` and `SendInvoiceDialog.tsx`. Extend `F/api/invoices.ts`, `F/hooks/useInvoices.ts`, the contract script and `SendInvoiceDialog.test.tsx`. Require matching preview and captured revision. Prove a delayed preview cannot clobber typed overrides. Reconfirm after a conflict. Keep Resend unaffected.
+- [x] **2 h** — Migrate `T/invoice/InvoiceService{Send,CreditNote}Test.java`, `T/recurring/RecurringInvoiceServiceTest.java`, `T/it/{InvoiceHttpIT,InvoiceSettlementIT,RecurringSweepIT,ReminderOutboxIT}.java`, `E/{fixtures,cashFixture,invoice.spec}.ts` and `docker/reminders/check.py:51-58`. Test an edit between recurring creation and send. Document header examples and errors in `docs/integrations.md`. Review the regenerated OpenAPI diff for all four commands and email preview. In the two-step fixtures (`E/fixtures.ts:114-122`), chain the revision returned by PUT into Send or Issue. Never assume zero after an edit.
+- [x] **2 h** — Run `B1`, `F0`, `B`, `F`, `C` and `R`. Show stale Send generating zero Mailpit messages, then one valid send. Verify no stale credit or audit, including concurrent payment on the source. Roll back the coordinated local client/server pair only with writers paused. Preserve the schema.
 
 ### P7.3 · Own the manual save lifecycle · 8 h
 
 `codex/draft-editor-state` · First and only runtime dependency decision. Resolve the adapter check before introducing timers.
 
-- [ ] **2 h** — In a new `F/features/invoices/draft/` module, write transition tests in `editorMachine.test.ts`. Compare the typed reducer and actor for delayed responses. Check `corepack pnpm view xstate@5 version` and `corepack pnpm view @xstate/react peerDependencies` from `frontend/` before selecting a stable compatible pair. Measure the [stack gate](#6-stack-choices). If it passes, pin the pair in `frontend/package.json` and `frontend/pnpm-lock.yaml` and prove a frozen install. Keep XState imports within the editor route.
-- [ ] **2 h** — In `editorMachine.ts` and `useDraftEditor.ts` implement the session-bound lifecycle, preserving the captured revision across validation, double submit, a newer edit, navigation and stale cache writes. Integrate with `InvoiceFormPage.tsx` and `F/hooks/useSessionMutation.ts` through opt-in draft behavior. Do not change unrelated mutations.
-- [ ] **2 h** — Extend `InvoiceWorkflow.test.tsx` and `E/draft.spec.ts`. Delay the response after a successful server write, switch accounts during a request, and return an older GET last. Exercise route navigation and confirmation by keyboard. A retired editor must neither navigate nor submit under another session. A late success cannot erase typing.
-- [ ] **2 h** — Run `F0`, `F` and `C`. Show unconfirmed save and explicit recovery after a lost reply. Roll back to the P7.2 manual guard with the server contract unchanged.
+- [x] **2 h** — In a new `F/features/invoices/draft/` module, write transition tests in `editorMachine.test.ts`. Compare the typed reducer and actor for delayed responses. Check `corepack pnpm view xstate@5 version` and `corepack pnpm view @xstate/react peerDependencies` from `frontend/` before selecting a stable compatible pair. Measure the [stack gate](#6-stack-choices). If it passes, pin the pair in `frontend/package.json` and `frontend/pnpm-lock.yaml` and prove a frozen install. Keep XState imports within the editor route.
+- [x] **2 h** — In `editorMachine.ts` and `useDraftEditor.ts` implement the session-bound lifecycle, preserving the captured revision across validation, double submit, a newer edit, navigation and stale cache writes. Integrate with `InvoiceFormPage.tsx` and `F/hooks/useSessionMutation.ts` through opt-in draft behavior. Do not change unrelated mutations.
+- [x] **2 h** — Extend `InvoiceWorkflow.test.tsx` and `E/draft.spec.ts`. Delay the response after a successful server write, switch accounts during a request, and return an older GET last. Exercise route navigation and confirmation by keyboard. A retired editor must neither navigate nor submit under another session. A late success cannot erase typing.
+- [x] **2 h** — Run `F0`, `F` and `C`. Show unconfirmed save and explicit recovery after a lost reply. Roll back to the P7.2 manual guard with the server contract unchanged.
 
 
 ### P7.4 · Compare three versions · 8 h
 
 `codex/draft-review` · Keep financial inputs together. Reuse the server preview.
 
-- [ ] **2 h** — Add `F/features/invoices/draft/compare.ts` and `compare.test.ts`. Cover unchanged field groups, different edits to the same note, numeric spelling (`1`, `1.00`, `.5`), optional blanks, negative adjustments, fractional quantity, tax, line order, duplicate descriptions and replaced line IDs. Include equal totals with different contents and a currency change. A line reorder or change of currency must never yield a hybrid line list.
-- [ ] **3 h** — Add `DraftConflictReview.tsx` and `DraftConflictReview.test.tsx` in that directory. Show the original, local and latest values, label every choice, manage focus and offer explicit discard. Include the credit restrictions. Keep unresolved choices disabled for Apply and preserve the local form on Back. Reuse the preview request and stale-response checks from `InvoiceFormPage.tsx:385-425`.
-- [ ] **1 h** — Wire review to `useDraftEditor.ts` and `InvoiceFormPage.tsx`. Simulate another save during review and a failed preview. Only the reviewed latest revision may be used. A later stale save restarts comparison. Applying a resolution generates zero writes.
-- [ ] **2 h** — Run `F0`, `F` and `C`. Demonstrate the 142.80 EUR resolution and a case where the only change is a line description. A rollback disables the chooser, retaining the explicit reload path and local values.
+- [x] **2 h** — Add `F/features/invoices/draft/compare.ts` and `compare.test.ts`. Cover unchanged field groups, different edits to the same note, numeric spelling (`1`, `1.00`, `.5`), optional blanks, negative adjustments, fractional quantity, tax, line order, duplicate descriptions and replaced line IDs. Include equal totals with different contents and a currency change. A line reorder or change of currency must never yield a hybrid line list.
+- [x] **3 h** — Add `DraftConflictReview.tsx` and `DraftConflictReview.test.tsx` in that directory. Show the original, local and latest values, label every choice, manage focus and offer explicit discard. Include the credit restrictions. Keep unresolved choices disabled for Apply and preserve the local form on Back. Reuse the preview request and stale-response checks from `InvoiceFormPage.tsx:385-425`.
+- [x] **1 h** — Wire review to `useDraftEditor.ts` and `InvoiceFormPage.tsx`. Simulate another save during review and a failed preview. Only the reviewed latest revision may be used. A later stale save restarts comparison. Applying a resolution generates zero writes.
+- [x] **2 h** — Run `F0`, `F` and `C`. Demonstrate the 142.80 EUR resolution and a case where the only change is a line description. A rollback disables the chooser, retaining the explicit reload path and local values.
 
 ### P7.5 · First complete local release · 8 h
 
 `codex/draft-manual-release` · **Stop here with a usable product if time runs short.** No autosave dependency.
 
-- [ ] **2 h** — Complete `E/draft.spec.ts` with two tabs, independent contexts, mixed accounts, local Mailpit delivery, an isolated recipient, stale Delete and Issue, a deleted or sent draft while dirty and a second conflict. In `T/it/DraftActionsIT.java`, exercise each winner of the race and assert post-commit totals, side effects and source debt. Assert the credit note is locked before its source as in `J/invoice/InvoiceService.java:418-438`.
-- [ ] **2 h** — In `DraftConflictReview.test.tsx` and `E/draft.spec.ts` cover keyboard-only operation, focus return, status announcements, localized errors and 390/1360 px layouts in en/de/fr. No axe violations under the existing tags (`E/fixtures.ts:83-90`) in exercised states, no page-level horizontal overflow and no keyboard trap. Check the existing anonymous example separately. Record limitations including hard-close recovery.
-- [ ] **4 h** — Run `B`, `F`, `C` and `R`. Review failures independently, fix and rerun affected cases. Capture reproducible commands and outcomes in `docs/phase7-evidence.md`. Demo the two editors, valid recipient and protected credit in under five minutes. If a guard, amount, session or accessibility check fails, use optional hours to repair it first.
+- [x] **2 h** — Complete `E/draft.spec.ts` with two tabs, independent contexts, mixed accounts, local Mailpit delivery, an isolated recipient, stale Delete and Issue, a deleted or sent draft while dirty and a second conflict. In `T/it/DraftActionsIT.java`, exercise each winner of the race and assert post-commit totals, side effects and source debt. Assert the credit note is locked before its source as in `J/invoice/InvoiceService.java:418-438`.
+- [x] **2 h** — In `DraftConflictReview.test.tsx` and `E/draft.spec.ts` cover keyboard-only operation, focus return, status announcements, localized errors and 390/1360 px layouts in en/de/fr. No axe violations under the existing tags (`E/fixtures.ts:83-90`) in exercised states, no page-level horizontal overflow and no keyboard trap. Check the existing anonymous example separately. Record limitations including hard-close recovery.
+- [x] **4 h** — Run `B`, `F`, `C` and `R`. Review failures independently, fix and rerun affected cases. Capture reproducible commands and outcomes in `docs/phase7-evidence.md`. Demo the two editors, valid recipient and protected credit in under five minutes. If a guard, amount, session or accessibility check fails, use optional hours to repair it first.
 
 ### P7.6 · Optional invoice autosave · 16 h across two weeks
 
 `codex/draft-autosave` · Ship only after P7.5. The explicit manual flow remains available.
 
-- [ ] **Week 7 · 3 h** — In `editorMachine.test.ts` and `editorMachine.ts` use fake time. Ten edits at 100 ms intervals should produce zero automatic writes before two seconds of quiet, then one PUT with the final valid values. Prove zero new-document POSTs, zero autosaves on credits and estimates, and no timer surviving manual Save, invalid input or retirement.
-- [ ] **Week 7 · 3 h** — Add an opt-in control and localized live status to `InvoiceFormPage.tsx`. Implement coalescing in `useDraftEditor.ts`. Verify that continuous typing during a delayed write produces at most one successor for the final settled values, with the returned revision. A pending manual save never doubles as a timer event.
-- [ ] **Week 7 · 2 h** — Run `F0`, `F` and `C`. Check actual requests, audit count and focus alongside the “Saved” label. Keep the feature disabled if a stale response erases later edits.
-- [ ] **Week 8 · 3 h** — In `InvoiceWorkflow.test.tsx` and `E/draft.spec.ts` cover hiding, leaving, going offline before dispatch, losing a reply after commit, disabling while saving, same-session refresh, changing accounts and an old conflict returning last. Recover only by read and review. Count sent requests separately from accepted writes.
-- [ ] **Week 8 · 2 h** — Exercise keyboard Save and exit, failed follow-up refresh, explicit re-enable and changed input arriving while validation is pending. Document the memory-only boundary and the effect of extra audit entries in `docs/phase7-evidence.md`. Keep autosave off if writes are excessive or recovery is ambiguous.
-- [ ] **Week 8 · 3 h** — Run `F0`, `F` and `C`. Show a quiet interval, one accepted save and an intentional conflict. Roll back the opt-in control and timer together without changing the API or the manual editor.
+- [x] **Week 7 · 3 h** — In `editorMachine.test.ts` and `editorMachine.ts` use fake time. Ten edits at 100 ms intervals should produce zero automatic writes before two seconds of quiet, then one PUT with the final valid values. Prove zero new-document POSTs, zero autosaves on credits and estimates, and no timer surviving manual Save, invalid input or retirement.
+- [x] **Week 7 · 3 h** — Add an opt-in control and localized live status to `InvoiceFormPage.tsx`. Implement coalescing in `useDraftEditor.ts`. Verify that continuous typing during a delayed write produces at most one successor for the final settled values, with the returned revision. A pending manual save never doubles as a timer event.
+- [x] **Week 7 · 2 h** — Run `F0`, `F` and `C`. Check actual requests, audit count and focus alongside the “Saved” label. Keep the feature disabled if a stale response erases later edits.
+- [x] **Week 8 · 3 h** — In `InvoiceWorkflow.test.tsx` and `E/draft.spec.ts` cover hiding, leaving, going offline before dispatch, losing a reply after commit, disabling while saving, same-session refresh, changing accounts and an old conflict returning last. Recover only by read and review. Count sent requests separately from accepted writes.
+- [x] **Week 8 · 2 h** — Exercise keyboard Save and exit, failed follow-up refresh, explicit re-enable and changed input arriving while validation is pending. Document the memory-only boundary and the effect of extra audit entries in `docs/phase7-evidence.md`. Keep autosave off if writes are excessive or recovery is ambiguous.
+- [x] **Week 8 · 3 h** — Run `F0`, `F` and `C`. Show a quiet interval, one accepted save and an intentional conflict. Roll back the opt-in control and timer together without changing the API or the manual editor.
 
 ### P7.7 · Optional model and scale checks · 8 h
 
 `codex/draft-state-tests` · Useful with manual editing alone. Existing frontend test tooling plus graph paths if available.
 
-- [ ] **3 h** — Add `F/features/invoices/draft/editorModel.test.ts`. Generate at least 200 deterministic traces of up to 25 events against an independent model. Cover success, rejection, dropped reply, second edit, logout, another actor and a stale GET. Assert at most one in-flight write, no dispatch by a retired actor, no silent base promotion and no typed value lost on a rejected write. Save minimal failing seeds. Keep graph context bounded with synthetic revision and edit classes.
-- [ ] **2 h** — Add targeted `E/draft.spec.ts` cases for 1 and 100 synthetic lines. Measure 30 interactions after warm-up on the same local production build and browser. Report the method, median and p95 for input-to-next-paint approximation, request counts and gzip deltas versus P7.0. Separate preview requests from writes. Target p95 below 100 ms at 100 lines on the recorded machine, zero extra writes per rejected request and no added actor code on the recipient route. Reuse the baseline captured in P7.0.
-- [ ] **3 h** — Run `F0`, `F` and `C`. Reproduce one deliberately delayed sequence deterministically. Fix regressions and rerun. If the model framework adds little, retain the deterministic minimized traces and measured results.
+- [x] **3 h** — Add `F/features/invoices/draft/editorModel.test.ts`. Generate at least 200 deterministic traces of up to 25 events against an independent model. Cover success, rejection, dropped reply, second edit, logout, another actor and a stale GET. Assert at most one in-flight write, no dispatch by a retired actor, no silent base promotion and no typed value lost on a rejected write. Save minimal failing seeds. Keep graph context bounded with synthetic revision and edit classes.
+- [x] **2 h** — Add targeted `E/draft.spec.ts` cases for 1 and 100 synthetic lines. Measure 30 interactions after warm-up on the same local production build and browser. Report the method, median and p95 for input-to-next-paint approximation, request counts and gzip deltas versus P7.0. Separate preview requests from writes. Target p95 below 100 ms at 100 lines on the recorded machine, zero extra writes per rejected request and no added actor code on the recipient route. Reuse the baseline captured in P7.0.
+- [x] **3 h** — Run `F0`, `F` and `C`. Reproduce one deliberately delayed sequence deterministically. Fix regressions and rerun. If the model framework adds little, retain the deterministic minimized traces and measured results.
 
 ### P7.8 · Release and recovery · 8 h reserved
 
 `codex/draft-local-release` · Protect the release instead of adding scope.
 
 - [ ] **4 h** — Run all full checks from a fresh disposable database and exercise migration from an existing fixture. Inspect changed and untracked files. Independently review the race matrix, error localization, request counts and dependency diff. Confirm the existing settlement, recurring, reminder and cash-review flows remain functional.
-- [ ] **2 h** — Rehearse falling back to manual mode and a coordinated local rollback, leaving the additive column intact. Record actual versions, pass/fail/skip totals, remaining risks, observed bundle cost and what was cut in `docs/phase7-evidence.md`. Update `docs/integrations.md` and the local section of `docs/demo.md`. No remote changes.
-- [ ] **2 h** — Fix, rerun and record residual limitations. Rehearse the acceptance story once in a fresh session. If any critical gate is unresolved, keep the affected feature disabled and report the exact failing case.
+- [x] **2 h** — Rehearse falling back to manual mode and a coordinated local rollback, leaving the additive column intact. Record actual versions, pass/fail/skip totals, remaining risks, observed bundle cost and what was cut in `docs/phase7-evidence.md`. Update `docs/integrations.md` and the local section of `docs/demo.md`. Keep all services local. The subsequent source push is separate from deployment.
+- [x] **2 h** — Fix, rerun and record residual limitations. Rehearse the acceptance story once in a fresh session. If any critical gate is unresolved, keep the affected feature disabled and report the exact failing case.
 
 
 ## Verification and recovery
@@ -276,11 +278,11 @@ lsof -nP -iTCP:15173 -iTCP:18080 -iTCP:18026 -sTCP:LISTEN
 
 ### Focused checks
 
-The new test names below are proposed files. B0 covers draft persistence and the HTTP contract. B1 covers closing actions. F0 covers invoice UI and API behavior. Run each check after its tests exist. Run a focused Gradle selection **before** the full suite so that the integration checker reads complete XML.
+Draft browser cases are split across `draft.spec.ts`, `draftRelease.spec.ts`, `draftAutosave.spec.ts` and `draftScale.spec.ts`. B0 covers draft persistence and the HTTP contract. B1 covers closing actions. F0 covers invoice UI and API behavior. Run each check after its tests exist. Run a focused Gradle selection **before** the full suite so that the integration checker reads complete XML.
 
 ```sh
 # B0
-(cd backend && ./gradlew test --tests '*DraftRevisionIT' --tests '*MigrationSmokeIT' --tests '*InvoiceHttpIT')
+(cd backend && ./gradlew test --tests '*DraftRevisionIT' --tests '*DraftMigrationIT' --tests '*MigrationSmokeIT' --tests '*InvoiceHttpIT')
 # B1
 (cd backend && ./gradlew test --tests '*DraftActionsIT' --tests '*InvoiceDeliveryIT' \
   --tests '*InvoiceSettlementIT' --tests '*RecurringSweepIT' --tests '*StripeRefundIT' \
@@ -313,7 +315,7 @@ rm "$prior_types"
 # With the updated frontend and API
 docker compose -f docker/compose.e2e.yml up --build -d --wait
 (cd frontend && corepack pnpm exec playwright install --only-shell chromium && corepack pnpm contract:check)
-(cd frontend && corepack pnpm e2e draft.spec.ts)
+(cd frontend && corepack pnpm exec playwright test e2e/draft*.spec.ts)
 (cd frontend && corepack pnpm e2e)
 # Clean up only the project created for these checks, including after a failed run
 docker compose -f docker/compose.e2e.yml down -v
@@ -331,9 +333,9 @@ git status --short --branch
 
 **Rollback** — Disable optional automation first. The manual client still sends the captured version. If the problem affects preconditions, pause all local writers, retain the additive schema, recover the matching server, clients and probe together and restart with fresh synthetic sessions. An older server can change data without advancing the counter. Discard stale browser state and use a newly seeded disposable database before re-enabling guards. Never reset an existing application's data. Record migrations, command outcomes and unresolved cases. Stage or commit only when requested.
 
-### Design decisions to record after approval
+### Design decisions
 
-| Decision | Proposed rationale |
+| Decision | Rationale |
 |---|---|
 | Content revision inside the existing tenant lock | Carry the version a person read through a full replacement and final actions. Keep accounting locks and settlement semantics unchanged. |
 | Atomic review of money-related inputs | Replaced line IDs cannot prove a stable match. One reviewed set plus server calculation preserves quantity, currency and rounding together. |

@@ -36,7 +36,7 @@ Supply one `X-Draft-Revision` header for these requests under `/api/v1/invoices/
 | POST | `/send` | The reviewed detail, including when `skipEmail` is true |
 | POST | `/issue-credit-note` | The reviewed credit note itself |
 
-The authenticated `GET /email-preview` also returns `data.draftRevision`.
+The authenticated `GET /api/v1/invoices/{id}/email-preview` also returns `data.draftRevision`.
 Check that it matches the detail before confirming Send. Check the email
 and customer defaults separately. Resend and the creation of a copy or
 recurring template keep their existing contracts. Copies use saved data.
@@ -66,6 +66,13 @@ curl --fail-with-body -X POST "$API/invoices/$ID/send" \
 - If a reply is lost, read back the status and inspect delivery history before
   acting again. A revision check cannot guarantee exactly-once email delivery.
   A separate balance check runs under lock before a credit is issued.
+
+The [issuer editor](phase7-evidence.md#optional-autosave) uses the same PUT for
+manual and automatic saves. Each accepted replacement creates an audit entry.
+For a stale revision, compare the saved customer, currency, dates, discount and
+ordered line items as a group. Preserve the submitted note and terms separately.
+Never treat identical values in a follow-up read as proof of which request won.
+A fresh user decision is required before a new write after a conflict or lost response.
 
 ## Outbound webhooks
 

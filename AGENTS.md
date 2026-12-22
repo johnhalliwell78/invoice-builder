@@ -2,12 +2,13 @@
 
 ## Where to start
 
+- For draft concurrency, start with [Phase 7 verification](docs/phase7-evidence.md), [the write contract](docs/integrations.md#draft-writes-with-an-api-key-or-bearer-token) and [the roadmap](docs/superpowers/plans/2026-12-19-phase7-roadmap.md). The editor is in `frontend/src/features/invoices/draft/`.
 - For cash activity and local bank transfer review, start with [Phase 6 verification](docs/phase6-evidence.md), [the matching rules](docs/phase6-cash-reconciliation.md) and [the roadmap](docs/superpowers/plans/2026-12-19-phase6-roadmap.md).
 - For receivables, see [Phase 5 decisions and verification](docs/phase5-evidence.md), [the plan](docs/superpowers/plans/2026-12-18-phase5-roadmap.md), [reminder operations](docs/reminder-operations.md) and [private metrics](docs/observability.md).
 - Read [the Phase 4 plan](docs/superpowers/plans/2026-12-18-phase4-roadmap.md), [initial verification](docs/phase4-evidence.md) and [regression record](docs/phase4-review-2026-12-18.md).
 - The [baseline map](docs/codebase-snapshot-2026-12-18.md) describes commit `497ad66`. Follow current code when a historical note differs.
 - Backend packages live in `backend/src/main/java/com/invoicebuilder/`. Start at the relevant controller, service, repository and DTO. Tests mirror those packages, with HTTP, concurrency and transaction tests in `it/` and signed deliveries in `stripe/`.
-- Database changes live in `backend/src/main/resources/db/changelog/`. Check the master and current last number before adding a migration. Phase 5 added `0024-reminder-outbox.yaml`. Continue from `0025` if `0024` is still last.
+- Database changes live in `backend/src/main/resources/db/changelog/`. Check the master and current last number before adding a migration. Phase 7 added `0025-draft-revision.yaml`. Continue from `0026` if `0025` is still last.
 - Frontend code lives in `frontend/src/`. See `router.tsx`, `features/`, `components/`, `hooks/`, `api/`, `store/authStore.ts`, `types/` and `i18n/locales/`. Component tests sit beside the code.
 - Development uses `docker/docker-compose.yml`. The isolated browser target is `docker/compose.e2e.yml`. The restricted demo has a separate project and reset service. See [demo instructions](docs/demo.md).
 
@@ -45,6 +46,7 @@ After intentional DTO changes run `corepack pnpm contract:generate` in `frontend
 
 - Derive tenant identity from the authenticated context. Scope every business lookup, association and write lock. Public invoice tokens identify one document. Never accept a client tenant ID as permission.
 - Keep money arithmetic in BigDecimal and rounding in `InvoiceCalculator`. Separate currencies in all aggregates. Distinguish net cash, issued credit, outstanding balance and overpayment. A credit changes debt. A reversal changes cash.
+- Keep `draftRevision` as a decimal string. For PUT, Delete, Send and Issue, bind `X-Draft-Revision` to the reviewed detail. Compare under the tenant lock. Only accepted replacements advance the revision. On an uncertain response, read before any new decision. Recheck session and opt-in before retrying a draft write.
 - Lock the credit note before its source. Recheck type, status, customer, currency and remaining amount. Preserve append-only receipts, reversals, signature checks, unique external references and Stripe event idempotency.
 - Age open debt against one UTC business date. Use the shared receivables query for dashboard balances. Keep the automatic reminder transition atomic, perform delivery outside database transactions and never replay UNKNOWN automatically.
 - Keep access tokens in memory. Retire query observers and form state on identity changes. Never retry a mutation with another account's token. Anonymous recipient calls stay anonymous.

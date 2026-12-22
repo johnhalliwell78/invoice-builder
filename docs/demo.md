@@ -51,6 +51,23 @@ curl -fsS http://127.0.0.1:15173/
 
 Use `127.0.0.1` consistently for browser and API requests. The SPA uses a build-time origin. Mailpit captures messages on the private container network. PostgreSQL and Redis use tmpfs. To discard this run, use `docker compose -f docker/compose.e2e.yml down -v`. The development stack uses separate services and ports in [docker-compose.yml](../docker/docker-compose.yml).
 
+## Edit a draft in two tabs
+
+Use the loopback `invoice-e2e` services above. Leave the read-only example on port 18082 alone. Register a synthetic issuer at [the local app](http://127.0.0.1:15173/register), add a customer at an `example.test` address and create a draft. The [six-step walkthrough](phase7-evidence.md#reproduce-the-manual-correction) uses two units at €50 plus 19% tax. A price correction to €60 should leave €142.80 due, including the other tab's note after review. Inspect delivery only in [local Mailpit](http://127.0.0.1:18026).
+
+Autosave starts off. Enable it on an existing invoice, change a note and wait for **All changes saved**. For a manual run, leave it off. After a conflict or uncertain response, review the latest copy before acting again. Closing a tab can lose any changes still held in memory.
+
+With this disposable stack running, the focused checks below cover the draft lifecycle. The last command creates synthetic invoices and measures a production build in Chromium with Node 24.
+
+```sh
+cd frontend
+corepack pnpm exec playwright test e2e/draft.spec.ts e2e/draftRelease.spec.ts e2e/draftAutosave.spec.ts e2e/draftScale.spec.ts
+node scripts/check-draft-bundle.mjs
+node scripts/measure-draft.mjs
+```
+
+After the exercise, return to the repository root and remove only the project started for it with `docker compose -f docker/compose.e2e.yml down -v`. See [the rollback exercise](phase7-evidence.md#release-and-recovery) for version changes.
+
 ## Rehearse the restricted deployment
 
 Use Docker Compose v2, OpenSSL and Python 3. Run these commands in a clean shell from the repository root, with no previously exported `DEMO_*` variables. Use a fresh project for each rehearsal. Keep the shell open so that the same temporary secrets remain available until teardown.

@@ -37,9 +37,22 @@ Nothing is posted to the ledger or saved for a future session.
 
 [Example, limits and local checks](docs/phase6-evidence.md) · [Statement rows](docs/images/cash-activity-en.png) · [Receipt coverage](docs/images/cash-activity-de.png) · [Mobile view](docs/images/cash-activity-fr.png)
 
+## Edit the same draft in two sessions
+
+Open one invoice draft in two tabs. Change the price in the first tab and add a note
+in the second. After the first save, the other editor can keep the note and choose
+the latest prices. Check the server preview, apply the choices and save separately.
+The same version check protects Send, Delete and Issue. Existing standard invoices
+also offer opt-in autosave after two seconds of inactivity.
+
+Use the [local issuer environment](docs/demo.md#edit-a-draft-in-two-tabs) for this exercise.
+The [walkthrough and verification record](docs/phase7-evidence.md) cover recovery
+after a lost response. API clients need the [draft revision header](docs/integrations.md#draft-writes-with-an-api-key-or-bearer-token).
+
 ## Tech Stack
 
 - **Frontend:** React 19 + TypeScript + Vite + Tailwind 4 + shadcn/ui + Zustand + TanStack Query + TanStack Table v8
+- **Draft editing** — React Hook Form owns the fields. A per-document XState v5 actor coordinates guarded writes and conflict review.
 - **Statement review** — Dedicated Web Worker, csv-parse and fast-check for randomized tests.
 - **Backend:** Java 21 + Spring Boot 3.4 + PostgreSQL 16 + Redis 7
 - **Auth:** JWT (access + refresh) + OAuth2 (Google, GitHub)
