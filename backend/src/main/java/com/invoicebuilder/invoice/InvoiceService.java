@@ -20,6 +20,7 @@ import com.invoicebuilder.tenant.LogoStorage;
 import com.invoicebuilder.tenant.Tenant;
 import com.invoicebuilder.tenant.TenantContext;
 import com.invoicebuilder.tenant.TenantRepository;
+import org.hibernate.Hibernate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -115,7 +116,7 @@ public class InvoiceService {
         String override = templateOverride == null || templateOverride.isBlank()
                 ? null : requireKnownTemplate(templateOverride.trim());
         Tenant tenant = loadTenant(invoice.getTenantId());
-        Customer customer = loadCustomer(invoice.getCustomerId());
+        Customer customer = loadCustomer(invoice);
         byte[] pdf = pdfGenerator.render(invoice, tenant, customer, override,
                 logoStorage.loadOrNull(tenant));
         if (override == null) {
@@ -154,12 +155,16 @@ public class InvoiceService {
 
     @Transactional(readOnly = true)
     public Invoice get(UUID id) {
-        return load(id);
+        return withLines(load(id));
     }
 
     @Transactional
     public Invoice create(InvoiceRequest request) {
         UUID tenantId = TenantContext.require();
+        if (request.docType() == DocType.CREDIT_NOTE) {
+            throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,
+                    "Create a credit note from the invoice it reduces");
+        }
         verifyCustomer(request.customerId(), tenantId);
         Tenant tenant = loadTenant(tenantId);
 
@@ -190,7 +195,7 @@ public class InvoiceService {
 
     @Transactional
     public Invoice update(UUID id, InvoiceRequest request) {
-        Invoice invoice = load(id);
+        Invoice invoice = lock(id);
         if (!invoice.getStatus().isEditable()) {
             throw new AppException(ErrorCode.INVOICE_NOT_EDITABLE,
                     "Only DRAFT invoices can be edited");
@@ -198,8 +203,15 @@ public class InvoiceService {
         verifyCustomer(request.customerId(), invoice.getTenantId());
         Tenant tenant = loadTenant(invoice.getTenantId());
 
+        String currency = resolveCurrency(request.currency(), tenant);
+        if (invoice.getDocType() == DocType.CREDIT_NOTE
+                && (!invoice.getCustomerId().equals(request.customerId())
+                || !invoice.getCurrency().equals(currency))) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "A credit note must keep the original customer and currency");
+        }
         invoice.setCustomerId(request.customerId());
-        invoice.setCurrency(resolveCurrency(request.currency(), tenant));
+        invoice.setCurrency(currency);
         invoice.setIssueDate(request.issueDate());
         invoice.setDueDate(request.dueDate());
         invoice.setNotes(request.notes());
@@ -224,6 +236,10 @@ public class InvoiceService {
     @Transactional
     public Invoice duplicate(UUID id) {
         Invoice source = load(id);
+        if (source.getDocType() == DocType.CREDIT_NOTE) {
+            throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,
+                    "Create a credit note from the invoice it reduces");
+        }
         LocalDate today = LocalDate.now(clock);
         long termDays = java.time.temporal.ChronoUnit.DAYS.between(
                 source.getIssueDate(), source.getDueDate());
@@ -267,7 +283,7 @@ public class InvoiceService {
         estimate.getStatus().requireTransition(DocType.ESTIMATE, InvoiceStatus.APPROVED);
         estimate.setStatus(InvoiceStatus.APPROVED);
         auditInvoice(estimate, AuditAction.STATUS_CHANGE, Map.<String, Object>of("status", "APPROVED"));
-        return estimate;
+        return withLines(estimate);
     }
 
     @Transactional
@@ -276,7 +292,7 @@ public class InvoiceService {
         estimate.getStatus().requireTransition(DocType.ESTIMATE, InvoiceStatus.DECLINED);
         estimate.setStatus(InvoiceStatus.DECLINED);
         auditInvoice(estimate, AuditAction.STATUS_CHANGE, Map.<String, Object>of("status", "DECLINED"));
-        return estimate;
+        return withLines(estimate);
     }
 
     /**
@@ -338,8 +354,7 @@ public class InvoiceService {
     private Invoice loadEstimate(UUID id) {
         // Row lock: two concurrent convert/approve calls serialize, so the
         // one-shot convertedInvoiceId guard and transitions cannot race.
-        Invoice invoice = invoiceRepository.findByIdAndTenantIdForUpdate(id, TenantContext.require())
-                .orElseThrow(() -> new AppException(ErrorCode.INVOICE_NOT_FOUND, "Invoice not found"));
+        Invoice invoice = lock(id);
         if (invoice.getDocType() != DocType.ESTIMATE) {
             throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,
                     "Action only applies to estimates");
@@ -356,11 +371,8 @@ public class InvoiceService {
      */
     @Transactional
     public Invoice createCreditNote(UUID invoiceId) {
-        Invoice source = load(invoiceId);
-        if (source.getDocType() != DocType.INVOICE) {
-            throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,
-                    "Credit notes can only be raised against invoices");
-        }
+        Invoice source = lock(invoiceId);
+        requireCreditable(source);
         LocalDate today = LocalDate.now(clock);
 
         Invoice note = new Invoice();
@@ -386,7 +398,7 @@ public class InvoiceService {
             line.setSortOrder(item.getSortOrder());
             note.addLineItem(line);
         }
-        applyTotals(note, BigDecimal.ZERO);
+        applyTotals(note, source.getDiscountAmount());
 
         Invoice saved = invoiceRepository.save(note);
         auditInvoice(saved, AuditAction.CREATE,
@@ -404,20 +416,24 @@ public class InvoiceService {
      */
     @Transactional
     public Invoice issueCreditNote(UUID creditNoteId) {
-        Invoice note = load(creditNoteId);
-        if (note.getDocType() != DocType.CREDIT_NOTE) {
-            throw new AppException(ErrorCode.INVALID_STATE_TRANSITION, "Not a credit note");
+        // Always lock the note first. A second issue or concurrent edit must see its final state.
+        Invoice note = lock(creditNoteId);
+        if (note.getDocType() != DocType.CREDIT_NOTE || note.getCreditedInvoiceId() == null) {
+            throw new AppException(ErrorCode.INVALID_STATE_TRANSITION, "Not a linked credit note");
         }
         note.getStatus().requireTransition(DocType.CREDIT_NOTE, InvoiceStatus.SENT);
 
-        Invoice invoice = invoiceRepository
-                .findByIdAndTenantIdForUpdate(note.getCreditedInvoiceId(), note.getTenantId())
-                .orElseThrow(() -> new AppException(ErrorCode.INVOICE_NOT_FOUND,
-                        "Credited invoice not found"));
-
-        BigDecimal outstanding = invoice.getTotal()
-                .subtract(invoice.getAmountPaid())
-                .subtract(invoice.getCreditedAmount());
+        Invoice invoice = lock(note.getCreditedInvoiceId());
+        requireCreditable(invoice);
+        if (!invoice.getCustomerId().equals(note.getCustomerId())
+                || !invoice.getCurrency().equals(note.getCurrency())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Credit note customer and currency must match the invoice");
+        }
+        if (note.getTotal().signum() <= 0) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Credit must be positive");
+        }
+        BigDecimal outstanding = invoice.getAmountDue();
         if (note.getTotal().compareTo(outstanding) > 0) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
                     "Credit of %s exceeds the %s still owed".formatted(note.getTotal(), outstanding));
@@ -427,10 +443,7 @@ public class InvoiceService {
         note.setSentAt(OffsetDateTime.now(clock));
         invoice.setCreditedAmount(invoice.getCreditedAmount().add(note.getTotal()));
 
-        BigDecimal settled = invoice.getAmountPaid().add(invoice.getCreditedAmount());
-        if (settled.compareTo(invoice.getTotal()) >= 0
-                && invoice.getStatus() != InvoiceStatus.PAID
-                && invoice.getStatus() != InvoiceStatus.CANCELLED) {
+        if (invoice.getAmountDue().signum() == 0) {
             invoice.setStatus(InvoiceStatus.PAID);
             if (invoice.getAmountPaid().compareTo(BigDecimal.ZERO) > 0) {
                 invoice.setPaidAt(OffsetDateTime.now(clock));
@@ -440,12 +453,21 @@ public class InvoiceService {
                 Map.<String, Object>of("credited", note.getTotal().toPlainString(),
                         "creditNote", note.getInvoiceNumber()));
         auditInvoice(note, AuditAction.STATUS_CHANGE, Map.<String, Object>of("status", "SENT"));
-        return note;
+        return withLines(note);
+    }
+
+    private static void requireCreditable(Invoice invoice) {
+        if (invoice.getDocType() != DocType.INVOICE
+                || !invoice.getStatus().canTransitionTo(DocType.INVOICE, InvoiceStatus.PAID)
+                || invoice.getAmountDue().signum() == 0) {
+            throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,
+                    "Credit notes require an open invoice with a positive balance");
+        }
     }
 
     @Transactional
     public void delete(UUID id) {
-        Invoice invoice = load(id);
+        Invoice invoice = lock(id);
         if (!invoice.getStatus().isEditable()) {
             throw new AppException(ErrorCode.INVOICE_NOT_EDITABLE,
                     "Only DRAFT invoices can be deleted");
@@ -456,7 +478,10 @@ public class InvoiceService {
 
     @Transactional
     public Invoice send(UUID id, SendInvoiceRequest request) {
-        Invoice invoice = load(id);
+        Invoice invoice = lock(id);
+        if (invoice.getDocType() == DocType.CREDIT_NOTE) {
+            throw new AppException(ErrorCode.INVALID_STATE_TRANSITION, "Issue a credit note to apply it");
+        }
         invoice.getStatus().requireTransition(invoice.getDocType(), InvoiceStatus.SENT);
         invoice.setStatus(InvoiceStatus.SENT);
         invoice.setSentAt(OffsetDateTime.now(clock));
@@ -469,7 +494,7 @@ public class InvoiceService {
         }
         auditInvoice(invoice, AuditAction.SEND, Map.<String, Object>of("status", "SENT"));
         notifyInvoice(invoice, NotificationType.INVOICE_SENT);
-        return invoice;
+        return withLines(invoice);
     }
 
     /** Resolved email content — what will actually be sent for this invoice. */
@@ -480,7 +505,7 @@ public class InvoiceService {
     public EmailPreview previewEmail(UUID id) {
         Invoice invoice = load(id);
         Tenant tenant = loadTenant(invoice.getTenantId());
-        Customer customer = loadCustomer(invoice.getCustomerId());
+        Customer customer = loadCustomer(invoice);
         return composeEmail(invoice, tenant, customer, null);
     }
 
@@ -521,7 +546,7 @@ public class InvoiceService {
      */
     private String sendInvoiceEmail(Invoice invoice, SendInvoiceRequest request) {
         Tenant tenant = loadTenant(invoice.getTenantId());
-        Customer customer = loadCustomer(invoice.getCustomerId());
+        Customer customer = loadCustomer(invoice);
         EmailPreview content = composeEmail(invoice, tenant, customer, request);
         if (content.recipientEmail() == null || content.recipientEmail().isBlank()) {
             // Customer has no email and caller didn't override — silently skip.
@@ -563,8 +588,9 @@ public class InvoiceService {
     /** Re-delivers the invoice email without touching status, sentAt, or the public token. */
     @Transactional
     public Invoice resend(UUID id, SendInvoiceRequest request) {
-        Invoice invoice = load(id);
-        if (!RESENDABLE.contains(invoice.getStatus())) {
+        // A concurrent receipt, credit or cancellation must settle before we render the email.
+        Invoice invoice = lock(id);
+        if (invoice.getDocType() == DocType.CREDIT_NOTE || !RESENDABLE.contains(invoice.getStatus())) {
             throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,
                     "Only sent, viewed, or overdue invoices can be resent");
         }
@@ -572,7 +598,7 @@ public class InvoiceService {
         if (recipient != null) {
             recordReminder(invoice, recipient, ReminderType.MANUAL_RESEND);
         }
-        return invoice;
+        return withLines(invoice);
     }
 
     @Transactional(readOnly = true)
@@ -584,18 +610,15 @@ public class InvoiceService {
 
     @Transactional
     public Invoice cancel(UUID id) {
-        Invoice invoice = load(id);
-        if (invoice.getAmountPaid().compareTo(BigDecimal.ZERO) > 0) {
-            // Cancelling would strand money already received against a
-            // document that no longer exists. Refund or credit it first.
+        Invoice invoice = lock(id);
+        if (invoice.getAmountPaid().signum() > 0 || invoice.getCreditedAmount().signum() > 0) {
             throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,
-                    "Refund or credit the %s already received before cancelling"
-                            .formatted(invoice.getAmountPaid()));
+                    "An invoice with payments or credits cannot be cancelled");
         }
         invoice.getStatus().requireTransition(invoice.getDocType(), InvoiceStatus.CANCELLED);
         invoice.setStatus(InvoiceStatus.CANCELLED);
         auditInvoice(invoice, AuditAction.STATUS_CHANGE, Map.<String, Object>of("status", "CANCELLED"));
-        return invoice;
+        return withLines(invoice);
     }
 
     private void auditInvoice(Invoice invoice, AuditAction action, Map<String, Object> changes) {
@@ -615,24 +638,30 @@ public class InvoiceService {
      */
     @Transactional
     public int markOverdueForTenant(UUID tenantId, LocalDate today) {
-        List<UUID> ids = invoiceRepository.findOverdueIds(
-                tenantId, List.of(InvoiceStatus.SENT, InvoiceStatus.VIEWED), today);
+        List<InvoiceStatus> eligible = List.of(InvoiceStatus.SENT, InvoiceStatus.VIEWED);
+        List<UUID> ids = invoiceRepository.findOverdueIds(tenantId, eligible, today);
+        int updated = 0;
         for (UUID id : ids) {
-            Invoice invoice = invoiceRepository.findById(id).orElseThrow();
+            Invoice invoice = invoiceRepository.findByIdAndTenantIdForUpdate(id, tenantId).orElse(null);
+            // A payment, cancellation or credit may have settled the invoice since the scan.
+            if (invoice == null || !invoice.canMarkOverdue(today)) {
+                continue;
+            }
             invoice.setStatus(InvoiceStatus.OVERDUE);
+            updated++;
             notifyInvoice(invoice, NotificationType.INVOICE_OVERDUE);
             try {
                 sendOverdueReminder(invoice);
             } catch (RuntimeException e) {
-                log.warn("Failed to send overdue reminder for invoice {}", invoice.getId(), e);
+                log.warn("Overdue reminder delivery failed ({})", e.getClass().getSimpleName());
             }
         }
-        return ids.size();
+        return updated;
     }
 
     private void sendOverdueReminder(Invoice invoice) {
         Tenant tenant = loadTenant(invoice.getTenantId());
-        Customer customer = loadCustomer(invoice.getCustomerId());
+        Customer customer = loadCustomer(invoice);
         String recipient = customer.getEmail();
         if (recipient == null || recipient.isBlank()) {
             return;
@@ -649,6 +678,17 @@ public class InvoiceService {
 
     // ---------- helpers ----------
 
+    /** Materialize only the lines required by an HTTP detail response before the transaction closes. */
+    private static Invoice withLines(Invoice invoice) {
+        Hibernate.initialize(invoice.getLineItems());
+        return invoice;
+    }
+
+    private Invoice lock(UUID id) {
+        return invoiceRepository.findByIdAndTenantIdForUpdate(id, TenantContext.require())
+                .orElseThrow(() -> new AppException(ErrorCode.INVOICE_NOT_FOUND, "Invoice not found"));
+    }
+
     private Invoice load(UUID id) {
         return invoiceRepository.findByIdAndTenantId(id, TenantContext.require())
                 .orElseThrow(() -> new AppException(ErrorCode.INVOICE_NOT_FOUND, "Invoice not found"));
@@ -659,8 +699,8 @@ public class InvoiceService {
                 .orElseThrow(() -> new AppException(ErrorCode.TENANT_NOT_FOUND, "Tenant not found"));
     }
 
-    private Customer loadCustomer(UUID customerId) {
-        return customerRepository.findById(customerId)
+    private Customer loadCustomer(Invoice invoice) {
+        return customerRepository.findByIdAndTenantId(invoice.getCustomerId(), invoice.getTenantId())
                 .orElseThrow(() -> new AppException(ErrorCode.CUSTOMER_NOT_FOUND, "Customer not found"));
     }
 
@@ -671,10 +711,14 @@ public class InvoiceService {
     }
 
     private static String resolveCurrency(String requested, Tenant tenant) {
-        if (requested != null && !requested.isBlank()) {
-            return requested.toUpperCase();
+        String code = requested == null || requested.isBlank() ? tenant.getDefaultCurrency() : requested;
+        if (code == null) {
+            return "USD";
         }
-        return tenant.getDefaultCurrency() == null ? "USD" : tenant.getDefaultCurrency();
+        if (!code.matches("[A-Za-z]{3}")) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Expected a three-letter currency code");
+        }
+        return code.toUpperCase(Locale.ROOT);
     }
 
     /** Valid explicit template wins; blank falls back to the tenant default. */
@@ -693,7 +737,7 @@ public class InvoiceService {
         return template;
     }
 
-    private void applyLineItems(Invoice invoice, List<LineItemRequest> requests) {
+    static void applyLineItems(Invoice invoice, List<LineItemRequest> requests) {
         int sort = 0;
         for (LineItemRequest req : requests) {
             InvoiceLineItem item = new InvoiceLineItem();

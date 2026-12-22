@@ -94,7 +94,8 @@ class PaymentReversalTest {
         when(paymentRepository.findByExternalIdAndTenantId("pi_test_1", TENANT_ID))
                 .thenReturn(Optional.of(payment));
         when(reversalRepository.save(any(PaymentReversal.class))).thenAnswer(i -> i.getArgument(0));
-        when(reversalRepository.sumByPaymentId(PAYMENT_ID)).thenReturn(BigDecimal.ZERO);
+        when(reversalRepository.sumByPaymentId(PAYMENT_ID, TENANT_ID)).thenReturn(BigDecimal.ZERO);
+        when(reversalRepository.sumChargeRefunds(any(), any(), any())).thenReturn(BigDecimal.ZERO);
         when(reversalRepository.findByInvoiceIdAndTenantIdOrderByCreatedAtDesc(INVOICE_ID, TENANT_ID))
                 .thenReturn(List.of());
     }
@@ -153,7 +154,7 @@ class PaymentReversalTest {
 
     @Test
     void secondPartialReversalCannotExceedWhatRemains() {
-        when(reversalRepository.sumByPaymentId(PAYMENT_ID)).thenReturn(new BigDecimal("150.00"));
+        when(reversalRepository.sumByPaymentId(PAYMENT_ID, TENANT_ID)).thenReturn(new BigDecimal("150.00"));
 
         assertThatThrownBy(() -> service.recordReversal(PAYMENT_ID, new ReversalRequest(
                 new BigDecimal("100.00"), ReversalReason.REFUND, null)))
@@ -163,10 +164,29 @@ class PaymentReversalTest {
     // ---------- Stripe-driven reversals ----------
 
     @Test
+    void refundOfOnlyTheExcessLeavesCashPlusCreditSettled() {
+        invoice.setCreditedAmount(new BigDecimal("20.00"));
+        service.recordReversal(PAYMENT_ID, new ReversalRequest(
+                new BigDecimal("20.00"), ReversalReason.REFUND, null));
+        assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.PAID);
+        assertThat(invoice.getPaidAt()).isNotNull();
+    }
+
+    @Test
+    void processorRefundRequiresTheInvoiceCurrency() {
+        assertThatThrownBy(() -> service.recordExternalReversal("pi_test_1", BigDecimal.TEN,
+                "USD", ReversalReason.REFUND, "refund:ch_1", "Stripe refund"))
+                .isInstanceOf(AppException.class);
+        verify(reversalRepository, never()).save(any());
+    }
+
+    @Test
     void stripeRefundBooksOnlyTheDeltaBecauseStripeReportsCumulativeTotals() {
         // Stripe's charge.refunded carries amount_refunded as a RUNNING TOTAL.
         // Booking it verbatim after a first partial refund would over-reverse.
-        when(reversalRepository.sumByPaymentId(PAYMENT_ID)).thenReturn(new BigDecimal("50.00"));
+        when(reversalRepository.sumByPaymentId(PAYMENT_ID, TENANT_ID)).thenReturn(new BigDecimal("50.00"));
+        when(reversalRepository.sumChargeRefunds(PAYMENT_ID, TENANT_ID, "re_test_2"))
+                .thenReturn(new BigDecimal("50.00"));
 
         service.recordExternalReversal("pi_test_1", new BigDecimal("120.00"), "EUR",
                 ReversalReason.REFUND, "re_test_2", "Stripe refund");
@@ -180,7 +200,8 @@ class PaymentReversalTest {
 
     @Test
     void redeliveredRefundEventDoesNothing() {
-        when(reversalRepository.existsByExternalId("re_dup")).thenReturn(true);
+        when(reversalRepository.sumChargeRefunds(PAYMENT_ID, TENANT_ID, "re_dup"))
+                .thenReturn(new BigDecimal("200.00"));
 
         Optional<?> result = service.recordExternalReversal("pi_test_1", new BigDecimal("200.00"),
                 "EUR", ReversalReason.REFUND, "re_dup", "Stripe refund");
@@ -192,7 +213,9 @@ class PaymentReversalTest {
 
     @Test
     void cumulativeTotalAlreadyFullyReversedBooksNothing() {
-        when(reversalRepository.sumByPaymentId(PAYMENT_ID)).thenReturn(new BigDecimal("200.00"));
+        when(reversalRepository.sumByPaymentId(PAYMENT_ID, TENANT_ID)).thenReturn(new BigDecimal("200.00"));
+        when(reversalRepository.sumChargeRefunds(PAYMENT_ID, TENANT_ID, "re_same"))
+                .thenReturn(new BigDecimal("200.00"));
 
         Optional<?> result = service.recordExternalReversal("pi_test_1", new BigDecimal("200.00"),
                 "EUR", ReversalReason.REFUND, "re_same", "Stripe refund");

@@ -61,11 +61,12 @@ public class PublicInvoiceController {
     @ResponseBody
     @Transactional
     public ApiResponse<PublicInvoiceResponse> view(@PathVariable String token) {
-        Invoice invoice = invoiceRepository.findByPublicToken(token)
+        // First view is a write. Serialize it with credits and payments, even on a stale link.
+        Invoice invoice = invoiceRepository.findByPublicTokenForUpdate(token)
                 .orElseThrow(() -> new AppException(ErrorCode.INVOICE_NOT_FOUND, "Invoice not found"));
 
         // First view of a SENT invoice → mark VIEWED and notify the issuer.
-        if (invoice.getStatus() == InvoiceStatus.SENT) {
+        if (invoice.getStatus().canTransitionTo(invoice.getDocType(), InvoiceStatus.VIEWED)) {
             invoice.setStatus(InvoiceStatus.VIEWED);
             invoice.setViewedAt(OffsetDateTime.now(clock));
             eventPublisher.publishEvent(new NotificationEvent(invoice.getTenantId(), invoice.getCreatedBy(),
@@ -74,7 +75,7 @@ public class PublicInvoiceController {
 
         Tenant tenant = tenantRepository.findById(invoice.getTenantId())
                 .orElseThrow(() -> new AppException(ErrorCode.TENANT_NOT_FOUND, "Tenant not found"));
-        Customer customer = customerRepository.findById(invoice.getCustomerId())
+        Customer customer = customerRepository.findByIdAndTenantId(invoice.getCustomerId(), invoice.getTenantId())
                 .orElseThrow(() -> new AppException(ErrorCode.CUSTOMER_NOT_FOUND, "Customer not found"));
 
         return ApiResponse.of(PublicInvoiceResponse.of(invoice, tenant, customer,

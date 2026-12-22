@@ -86,6 +86,43 @@ class PaymentServiceTest {
     }
 
     @Test
+    void markPaidCollectsOnlyTheUncreditedRemainder() {
+        invoice.setAmountPaid(new BigDecimal("50.00"));
+        invoice.setCreditedAmount(new BigDecimal("20.00"));
+        service.markRemainingPaid(INVOICE_ID);
+        var payment = ArgumentCaptor.forClass(Payment.class);
+        verify(paymentRepository).save(payment.capture());
+        assertThat(payment.getValue().getAmount()).isEqualByComparingTo("130.00");
+        assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.PAID);
+        assertThat(invoice.getAmountPaid()).isEqualByComparingTo("180.00");
+    }
+
+    @Test
+    void rejectsUnidentifiedAndUnrepresentableExternalPayments() {
+        assertThatThrownBy(() -> service.recordExternal(INVOICE_ID, BigDecimal.ONE, "EUR",
+                PaymentMethod.CARD, " ", null)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> service.recordExternal(INVOICE_ID, new BigDecimal("1.001"), "EUR",
+                PaymentMethod.CARD, "pi_noprecision", null)).isInstanceOf(AppException.class);
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    void manualPaymentCannotExceedTheBalanceAfterCredit() {
+        invoice.setCreditedAmount(new BigDecimal("20.00"));
+        assertThatThrownBy(() -> service.record(INVOICE_ID, request("180.01"))).isInstanceOf(AppException.class);
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    void creditThenCashClosesTheInvoice() {
+        invoice.setTotal(new BigDecimal("100.00"));
+        invoice.setCreditedAmount(new BigDecimal("20.00"));
+        service.record(INVOICE_ID, request("80.00"));
+        assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.PAID);
+        assertThat(invoice.getPaidAt()).isNotNull();
+    }
+
+    @Test
     void partialPaymentAccumulatesWithoutStatusChange() {
         PaymentResponse response = service.record(INVOICE_ID, request("80.00"));
 

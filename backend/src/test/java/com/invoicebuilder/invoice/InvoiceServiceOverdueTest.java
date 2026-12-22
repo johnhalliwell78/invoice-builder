@@ -18,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.MessageSource;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -76,6 +77,7 @@ class InvoiceServiceOverdueTest {
         invoice = new Invoice();
         invoice.setTenantId(TENANT_ID);
         invoice.setCustomerId(CUSTOMER_ID);
+        invoice.setTotal(new BigDecimal("25.00"));
         invoice.setInvoiceNumber("INV-2026-0001");
         invoice.setStatus(InvoiceStatus.SENT);
         invoice.setIssueDate(LocalDate.of(2026, 6, 1));
@@ -91,15 +93,48 @@ class InvoiceServiceOverdueTest {
 
         lenient().when(invoiceRepository.findOverdueIds(eq(TENANT_ID), anyList(), eq(TODAY)))
                 .thenReturn(List.of(INVOICE_ID));
-        lenient().when(invoiceRepository.findById(INVOICE_ID)).thenReturn(Optional.of(invoice));
+        lenient().when(invoiceRepository.findByIdAndTenantIdForUpdate(INVOICE_ID, TENANT_ID))
+                .thenReturn(Optional.of(invoice));
         lenient().when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(tenant));
-        lenient().when(customerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
+        lenient().when(customerRepository.findByIdAndTenantId(CUSTOMER_ID, TENANT_ID)).thenReturn(Optional.of(customer));
         lenient().when(pdfGenerator.render(eq(invoice), eq(tenant), eq(customer), isNull(), nullable(byte[].class)))
                 .thenReturn(new byte[]{1});
         lenient().when(messages.getMessage(eq("email.reminder.subject"), any(), any(Locale.class)))
                 .thenReturn("Reminder: invoice INV-2026-0001 from Acme GmbH is overdue");
         lenient().when(messages.getMessage(eq("email.reminder.body"), any(), any(Locale.class)))
                 .thenReturn("Friendly reminder body");
+    }
+
+    @Test
+    void skipsDocumentsWithDueDateMovedAfterScan() {
+        invoice.setDueDate(TODAY);
+        assertThat(service.markOverdueForTenant(TENANT_ID, TODAY)).isZero();
+        verifyNoInteractions(emailService, reminderRepository, eventPublisher);
+    }
+
+    @Test
+    void skipsZeroValueInvoiceEvenIfStillSent() {
+        invoice.setTotal(BigDecimal.ZERO);
+        assertThat(service.markOverdueForTenant(TENANT_ID, TODAY)).isZero();
+        assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.SENT);
+        verifyNoInteractions(emailService, reminderRepository, eventPublisher);
+    }
+
+    @Test
+    void skipsFullyCoveredInvoiceEvenIfStillViewed() {
+        invoice.setStatus(InvoiceStatus.VIEWED);
+        invoice.setCreditedAmount(new BigDecimal("20.00"));
+        invoice.setAmountPaid(new BigDecimal("5.00"));
+        assertThat(service.markOverdueForTenant(TENANT_ID, TODAY)).isZero();
+        verifyNoInteractions(emailService, reminderRepository, eventPublisher);
+    }
+
+    @Test
+    void skipsInvoicesSettledAfterTheInitialScan() {
+        invoice.setStatus(InvoiceStatus.PAID);
+        assertThat(service.markOverdueForTenant(TENANT_ID, TODAY)).isZero();
+        assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.PAID);
+        verifyNoInteractions(emailService, reminderRepository);
     }
 
     @Test

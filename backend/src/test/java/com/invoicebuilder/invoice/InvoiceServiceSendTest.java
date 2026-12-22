@@ -101,13 +101,15 @@ class InvoiceServiceSendTest {
     }
 
     private void stubInvoiceLookup() {
-        when(invoiceRepository.findByIdAndTenantId(INVOICE_ID, TENANT_ID))
+        lenient().when(invoiceRepository.findByIdAndTenantId(INVOICE_ID, TENANT_ID))
+                .thenReturn(Optional.of(invoice));
+        lenient().when(invoiceRepository.findByIdAndTenantIdForUpdate(INVOICE_ID, TENANT_ID))
                 .thenReturn(Optional.of(invoice));
     }
 
     private void stubParties() {
         when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(tenant));
-        when(customerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
+        when(customerRepository.findByIdAndTenantId(CUSTOMER_ID, TENANT_ID)).thenReturn(Optional.of(customer));
     }
 
     private void stubPdf() {

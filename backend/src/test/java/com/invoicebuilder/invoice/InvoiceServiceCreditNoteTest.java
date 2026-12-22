@@ -4,6 +4,7 @@ import com.invoicebuilder.audit.AuditService;
 import com.invoicebuilder.common.exception.AppException;
 import com.invoicebuilder.customer.CustomerRepository;
 import com.invoicebuilder.email.EmailService;
+import com.invoicebuilder.invoice.dto.SendInvoiceRequest;
 import com.invoicebuilder.pdf.InvoicePdfGenerator;
 import com.invoicebuilder.pdf.PdfStorage;
 import com.invoicebuilder.tenant.LogoStorage;
@@ -122,7 +123,55 @@ class InvoiceServiceCreditNoteTest {
         note.setIssueDate(LocalDate.of(2026, 7, 27));
         note.setDueDate(LocalDate.of(2026, 7, 27));
         when(invoiceRepository.findByIdAndTenantId(CREDIT_NOTE_ID, TENANT_ID)).thenReturn(Optional.of(note));
+        when(invoiceRepository.findByIdAndTenantIdForUpdate(CREDIT_NOTE_ID, TENANT_ID)).thenReturn(Optional.of(note));
         return note;
+    }
+
+    @Test
+    void onlyTheIssueActionCanPublishALinkedNote() {
+        Invoice note = creditNoteFor("19.00");
+        var skip = new SendInvoiceRequest(null, null, null, null, null, true);
+        assertThatThrownBy(() -> service.send(CREDIT_NOTE_ID, skip)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> service.duplicate(CREDIT_NOTE_ID)).isInstanceOf(AppException.class);
+        assertThat(note.getStatus()).isEqualTo(InvoiceStatus.DRAFT);
+        assertThat(note.getPublicToken()).isNull();
+        assertThat(invoice.getCreditedAmount()).isZero();
+    }
+
+    @Test
+    void issueRechecksStoredDetailsAndSourceStateUnderLock() {
+        Invoice note = creditNoteFor("19.00");
+        note.setCurrency("USD");
+        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID)).isInstanceOf(AppException.class);
+        note.setCurrency("EUR");
+        note.setCustomerId(UUID.randomUUID());
+        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID)).isInstanceOf(AppException.class);
+        note.setCustomerId(CUSTOMER_ID);
+        invoice.setStatus(InvoiceStatus.CANCELLED);
+        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> service.createCreditNote(INVOICE_ID)).isInstanceOf(AppException.class);
+        assertThat(invoice.getCreditedAmount()).isZero();
+        assertThat(note.getStatus()).isEqualTo(InvoiceStatus.DRAFT);
+    }
+
+    @Test
+    void cancellationCannotStrandAnIssuedCredit() {
+        invoice.setCreditedAmount(new BigDecimal("19.00"));
+        assertThatThrownBy(() -> service.cancel(INVOICE_ID)).isInstanceOf(AppException.class);
+        assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.SENT);
+    }
+
+    @Test
+    void zeroCreditCannotBeIssued() {
+        creditNoteFor("0.00");
+        assertThatThrownBy(() -> service.issueCreditNote(CREDIT_NOTE_ID)).isInstanceOf(AppException.class);
+    }
+
+    @Test
+    void fullCreditDraftPreservesTheInvoiceDiscount() {
+        invoice.setDiscountAmount(new BigDecimal("3.00"));
+        invoice.setTotal(new BigDecimal("116.00"));
+        assertThat(service.createCreditNote(INVOICE_ID).getTotal()).isEqualByComparingTo("116.00");
     }
 
     @Test

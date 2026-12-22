@@ -1,8 +1,10 @@
 package com.invoicebuilder.customer;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -15,7 +17,15 @@ import java.util.UUID;
 @Repository
 public interface CustomerRepository extends JpaRepository<Customer, UUID> {
 
+    /** Historical documents keep their recipient even after the customer is archived. */
+    Optional<Customer> findByIdAndTenantId(UUID id, UUID tenantId);
+
     Optional<Customer> findByIdAndTenantIdAndDeletedAtIsNull(UUID id, UUID tenantId);
+
+    /** Wait for an in-flight address change or archive before authorizing handoff. */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select c from Customer c where c.id = :id and c.tenantId = :tenantId and c.deletedAt is null")
+    Optional<Customer> findActiveForReminder(@Param("id") UUID id, @Param("tenantId") UUID tenantId);
 
     /** Batch name lookup for list views; includes soft-deleted customers on purpose. */
     List<Customer> findByTenantIdAndIdIn(UUID tenantId, Collection<UUID> ids);

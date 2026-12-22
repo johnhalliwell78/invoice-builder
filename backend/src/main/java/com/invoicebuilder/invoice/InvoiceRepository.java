@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +20,8 @@ import java.util.UUID;
 public interface InvoiceRepository extends JpaRepository<Invoice, UUID> {
 
     Optional<Invoice> findByIdAndTenantId(UUID id, UUID tenantId);
+
+    List<Invoice> findByTenantIdAndIdIn(UUID tenantId, Collection<UUID> ids);
 
     /**
      * Row-locked load for read-modify-write flows (payments, estimate
@@ -31,6 +34,10 @@ public interface InvoiceRepository extends JpaRepository<Invoice, UUID> {
                                                    @Param("tenantId") UUID tenantId);
 
     Optional<Invoice> findByPublicToken(String publicToken);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from Invoice i where i.publicToken = :token")
+    Optional<Invoice> findByPublicTokenForUpdate(@Param("token") String token);
 
     @Query("""
             select i from Invoice i
@@ -70,8 +77,9 @@ public interface InvoiceRepository extends JpaRepository<Invoice, UUID> {
                                               @Param("statuses") List<InvoiceStatus> statuses);
 
     @Query("""
-            select i.currency, sum(i.total) from Invoice i
+            select i.currency, sum(i.amountPaid) from Invoice i
             where i.tenantId = :tenantId and i.status = com.invoicebuilder.invoice.InvoiceStatus.PAID
+              and i.docType = com.invoicebuilder.invoice.DocType.INVOICE
               and i.paidAt >= :since
             group by i.currency
             """)
@@ -82,7 +90,7 @@ public interface InvoiceRepository extends JpaRepository<Invoice, UUID> {
     List<Object[]> countByStatus(@Param("tenantId") UUID tenantId);
 
     @Query(value = """
-            select to_char(i.paid_at, 'YYYY-MM') as month, i.currency, sum(i.total)
+            select to_char(i.paid_at, 'YYYY-MM') as month, i.currency, sum(i.amount_paid)
             from invoice i
             where i.tenant_id = :tenantId and i.status = 'PAID' and i.doc_type = 'INVOICE' and i.paid_at >= :since
             group by 1, 2
@@ -94,7 +102,7 @@ public interface InvoiceRepository extends JpaRepository<Invoice, UUID> {
     @Query("""
             select i.id, i.invoiceNumber, i.status, i.total, i.currency, c.name, i.updatedAt
             from Invoice i, Customer c
-            where i.tenantId = :tenantId and c.id = i.customerId
+            where i.tenantId = :tenantId and c.id = i.customerId and c.tenantId = i.tenantId
               and i.docType = com.invoicebuilder.invoice.DocType.INVOICE
             order by i.updatedAt desc
             """)

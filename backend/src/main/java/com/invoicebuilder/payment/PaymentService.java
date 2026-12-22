@@ -61,14 +61,14 @@ public class PaymentService {
     }
 
     /**
-     * Records a payment against an open invoice. The invoice's amountPaid
-     * accumulates; when it reaches the total the invoice transitions to PAID.
+     * Records a payment against an open invoice. Cash and issued credits
+     * together settle the invoice, but only cash increases amountPaid.
      * Over-payments are rejected. Payments are append-only (no delete).
      */
     @Transactional
     public PaymentResponse record(UUID invoiceId, PaymentRequest request) {
         Invoice invoice = loadOpenInvoice(invoiceId);
-        BigDecimal balance = invoice.getTotal().subtract(invoice.getAmountPaid());
+        BigDecimal balance = invoice.getAmountDue();
         if (request.amount().compareTo(balance) > 0) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
                     "Payment of %s exceeds the remaining balance of %s"
@@ -86,7 +86,7 @@ public class PaymentService {
         Payment saved = paymentRepository.save(payment);
 
         invoice.setAmountPaid(invoice.getAmountPaid().add(request.amount()));
-        if (invoice.getAmountPaid().compareTo(invoice.getTotal()) >= 0) {
+        if (invoice.getAmountDue().signum() == 0) {
             transitionToPaid(invoice);
         } else {
             auditService.record(invoice.getTenantId(), "Invoice", invoice.getId(),
@@ -106,7 +106,7 @@ public class PaymentService {
     @Transactional
     public void markRemainingPaid(UUID invoiceId) {
         Invoice invoice = loadOpenInvoice(invoiceId);
-        BigDecimal balance = invoice.getTotal().subtract(invoice.getAmountPaid());
+        BigDecimal balance = invoice.getAmountDue();
         if (balance.compareTo(BigDecimal.ZERO) > 0) {
             record(invoiceId, new PaymentRequest(balance, PaymentMethod.OTHER, null, null));
         } else {
@@ -127,7 +127,7 @@ public class PaymentService {
      *       and a unique index backs this check at the database level.</li>
      *   <li>Rejects a currency that differs from the invoice's, rather than
      *       adding foreign-denominated money to the ledger.</li>
-     *   <li>Accepts any non-estimate document regardless of status, so a
+     *   <li>Accepts an invoice regardless of status, so a
      *       payment that lands after a manual mark-paid is still recorded
      *       rather than lost.</li>
      * </ul>
@@ -138,9 +138,6 @@ public class PaymentService {
     public Optional<PaymentResponse> recordExternal(UUID invoiceId, BigDecimal amount,
                                                     String currency, PaymentMethod method,
                                                     String externalId, String note) {
-        if (externalId != null && paymentRepository.existsByExternalId(externalId)) {
-            return Optional.empty();
-        }
         UUID tenantId = TenantContext.require();
         Invoice invoice = invoiceRepository.findByIdAndTenantIdForUpdate(invoiceId, tenantId)
                 .orElseThrow(() -> new AppException(ErrorCode.INVOICE_NOT_FOUND, "Invoice not found"));
@@ -148,11 +145,16 @@ public class PaymentService {
             throw new AppException(ErrorCode.INVALID_STATE_TRANSITION,
                     "Payments only apply to invoices");
         }
-        // Adding a USD amount to a EUR ledger would be silently wrong money.
-        if (currency != null && !currency.equalsIgnoreCase(invoice.getCurrency())) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED,
-                    "Payment currency %s does not match invoice currency %s"
-                            .formatted(currency, invoice.getCurrency()));
+        requireCurrency(invoice, currency);
+        requireProcessorAmount(externalId, amount);
+        Optional<Payment> previous = paymentRepository.findByExternalIdAndTenantId(externalId, tenantId);
+        if (previous.isPresent()) {
+            if (!previous.get().getInvoiceId().equals(invoiceId)
+                    || previous.get().getAmount().compareTo(amount) != 0) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED,
+                        "External payment ID conflicts with an existing receipt");
+            }
+            return Optional.empty();
         }
 
         Payment payment = new Payment();
@@ -167,13 +169,18 @@ public class PaymentService {
 
         BigDecimal updatedPaid = invoice.getAmountPaid().add(amount);
         invoice.setAmountPaid(updatedPaid);
-        if (updatedPaid.compareTo(invoice.getTotal()) > 0) {
+        // A full credit can settle the invoice before a delayed checkout arrives.
+        // The first actual receipt must enter the paid-invoice cash projections.
+        if (invoice.getStatus() == InvoiceStatus.PAID && invoice.getPaidAt() == null) {
+            invoice.setPaidAt(OffsetDateTime.now(clock));
+        }
+        if (invoice.getOverpayment().signum() > 0) {
             auditService.record(invoice.getTenantId(), "Invoice", invoice.getId(),
                     AuditAction.UPDATE, Map.<String, Object>of(
-                            "overpaid", updatedPaid.subtract(invoice.getTotal()).toPlainString(),
+                            "overpaid", invoice.getOverpayment().toPlainString(),
                             "externalId", String.valueOf(externalId)));
         }
-        if (updatedPaid.compareTo(invoice.getTotal()) >= 0
+        if (invoice.getAmountDue().signum() == 0
                 && invoice.getStatus().canTransitionTo(invoice.getDocType(), InvoiceStatus.PAID)) {
             transitionToPaid(invoice);
         } else {
@@ -194,16 +201,14 @@ public class PaymentService {
         UUID tenantId = TenantContext.require();
         Payment payment = paymentRepository.findByIdAndTenantId(paymentId, tenantId)
                 .orElseThrow(() -> new AppException(ErrorCode.INVOICE_NOT_FOUND, "Payment not found"));
-        return applyReversal(payment, request.amount(), request.reason(), null, request.note())
-                .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED,
-                        "Nothing left to reverse on this payment"));
+        return applyReversal(lockInvoice(payment), payment, request.amount(), request.reason(), null, request.note());
     }
 
     /**
      * Books a reversal reported by the payment processor.
      *
      * <p>{@code cumulativeAmount} is what the processor says has been returned
-     * <em>in total</em> for the payment — Stripe's {@code amount_refunded} is a
+     * <em>in total</em> for one charge — Stripe's {@code amount_refunded} is a
      * running total, so booking it verbatim after a first partial refund would
      * reverse the same money twice. Only the delta is recorded.</p>
      *
@@ -216,29 +221,56 @@ public class PaymentService {
                                                              ReversalReason reason,
                                                              String externalId,
                                                              String note) {
-        if (externalId != null && reversalRepository.existsByExternalId(externalId)) {
-            return Optional.empty();
-        }
         UUID tenantId = TenantContext.require();
         Payment payment = paymentRepository.findByExternalIdAndTenantId(paymentExternalId, tenantId)
                 .orElseThrow(() -> new AppException(ErrorCode.INVOICE_NOT_FOUND,
                         "No payment recorded for " + paymentExternalId));
-        BigDecimal alreadyReversed = reversalRepository.sumByPaymentId(payment.getId());
-        BigDecimal delta = cumulativeAmount.subtract(alreadyReversed);
-        if (delta.compareTo(BigDecimal.ZERO) <= 0) {
+        // Take the same lock used by manual reversals and all changes to this invoice
+        // before reading either the processor watermark or the total cash remaining.
+        Invoice invoice = lockInvoice(payment);
+        requireCurrency(invoice, currency);
+        requireProcessorAmount(externalId, cumulativeAmount);
+        BigDecimal delta = cumulativeAmount;
+        if (reason == ReversalReason.REFUND) {
+            BigDecimal refunded = reversalRepository.sumChargeRefunds(payment.getId(), tenantId, externalId);
+            delta = cumulativeAmount.subtract(refunded);
+            if (delta.signum() <= 0) {
+                return Optional.empty(); // Replay, or an older cumulative total delivered late.
+            }
+            externalId += ":" + cumulativeAmount.stripTrailingZeros().toPlainString();
+        } else if (reversalRepository.existsByExternalIdAndTenantIdAndPaymentId(
+                externalId, tenantId, payment.getId())) {
             return Optional.empty();
         }
-        return applyReversal(payment, delta, reason, externalId, note);
+        return Optional.of(applyReversal(invoice, payment, delta, reason, externalId, note));
     }
 
-    private Optional<ReversalResponse> applyReversal(Payment payment, BigDecimal amount,
-                                                     ReversalReason reason, String externalId,
-                                                     String note) {
-        UUID tenantId = TenantContext.require();
-        Invoice invoice = invoiceRepository.findByIdAndTenantIdForUpdate(payment.getInvoiceId(), tenantId)
-                .orElseThrow(() -> new AppException(ErrorCode.INVOICE_NOT_FOUND, "Invoice not found"));
+    /** NUMERIC(15,2) must be able to store a processor amount without rounding. */
+    private static void requireProcessorAmount(String externalId, BigDecimal amount) {
+        if (externalId == null || externalId.isBlank() || amount == null || amount.signum() <= 0
+                || amount.stripTrailingZeros().scale() > 2 || amount.precision() - amount.scale() > 13) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Invalid processor reference or amount");
+        }
+    }
 
-        BigDecimal remaining = payment.getAmount().subtract(reversalRepository.sumByPaymentId(payment.getId()));
+    private static void requireCurrency(Invoice invoice, String currency) {
+        if (!invoice.getCurrency().equalsIgnoreCase(currency)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Payment currency %s does not match invoice currency %s"
+                            .formatted(currency, invoice.getCurrency()));
+        }
+    }
+
+    private Invoice lockInvoice(Payment payment) {
+        return invoiceRepository.findByIdAndTenantIdForUpdate(payment.getInvoiceId(), TenantContext.require())
+                .orElseThrow(() -> new AppException(ErrorCode.INVOICE_NOT_FOUND, "Invoice not found"));
+    }
+
+    private ReversalResponse applyReversal(Invoice invoice, Payment payment, BigDecimal amount,
+                                            ReversalReason reason, String externalId, String note) {
+        UUID tenantId = invoice.getTenantId();
+        BigDecimal remaining = payment.getAmount().subtract(
+                reversalRepository.sumByPaymentId(payment.getId(), tenantId));
         if (amount.compareTo(remaining) > 0) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
                     "Cannot reverse %s: only %s of this payment remains".formatted(amount, remaining));
@@ -257,20 +289,23 @@ public class PaymentService {
 
         BigDecimal updatedPaid = invoice.getAmountPaid().subtract(amount).max(BigDecimal.ZERO);
         invoice.setAmountPaid(updatedPaid);
-        if (invoice.getStatus() == InvoiceStatus.PAID
-                && updatedPaid.compareTo(invoice.getTotal()) < 0) {
+        if (invoice.getStatus() == InvoiceStatus.PAID && invoice.getAmountDue().signum() > 0) {
             // No longer covered, so it owes money again. Set the status
             // directly rather than opening PAID in the transition table —
             // that would also let send() reset a paid invoice.
             invoice.setPaidAt(null);
             invoice.setStatus(reopenedStatus(invoice));
+        } else if (invoice.getStatus() == InvoiceStatus.PAID && updatedPaid.signum() == 0
+                && invoice.getCreditedAmount().signum() > 0) {
+            // Refunding all late cash restores the original credit-only settlement.
+            invoice.setPaidAt(null);
         }
         auditService.record(tenantId, "Invoice", invoice.getId(), AuditAction.UPDATE,
                 Map.<String, Object>of(
                         "reversed", amount.toPlainString(),
                         "reason", reason.name(),
                         "amountPaid", updatedPaid.toPlainString()));
-        return Optional.of(ReversalResponse.from(saved));
+        return ReversalResponse.from(saved);
     }
 
     /** Where an invoice lands when a reversal re-opens it. */

@@ -131,7 +131,7 @@ class InvoiceServiceTemplateTest {
     @Test
     void renderPdfHonorsTemplateOverrideWithoutMutatingInvoice() {
         when(invoiceRepository.findByIdAndTenantId(INVOICE_ID, TENANT_ID)).thenReturn(Optional.of(invoice));
-        when(customerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
+        when(customerRepository.findByIdAndTenantId(CUSTOMER_ID, TENANT_ID)).thenReturn(Optional.of(customer));
         when(pdfGenerator.render(eq(invoice), eq(tenant), eq(customer), eq("modern"), nullable(byte[].class)))
                 .thenReturn(new byte[]{1});
 
@@ -145,7 +145,7 @@ class InvoiceServiceTemplateTest {
     @Test
     void renderPdfWithoutOverrideUsesStoredTemplate() {
         when(invoiceRepository.findByIdAndTenantId(INVOICE_ID, TENANT_ID)).thenReturn(Optional.of(invoice));
-        when(customerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
+        when(customerRepository.findByIdAndTenantId(CUSTOMER_ID, TENANT_ID)).thenReturn(Optional.of(customer));
         when(pdfGenerator.render(eq(invoice), eq(tenant), eq(customer), isNull(), nullable(byte[].class)))
                 .thenReturn(new byte[]{1});
 

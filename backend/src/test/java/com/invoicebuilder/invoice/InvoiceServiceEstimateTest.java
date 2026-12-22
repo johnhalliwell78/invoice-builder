@@ -166,7 +166,7 @@ class InvoiceServiceEstimateTest {
         when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(tenant));
         com.invoicebuilder.customer.Customer customer = new com.invoicebuilder.customer.Customer();
         customer.setEmail("c@example.test");
-        when(customerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
+        when(customerRepository.findByIdAndTenantId(CUSTOMER_ID, TENANT_ID)).thenReturn(Optional.of(customer));
         when(messages.getMessage(org.mockito.ArgumentMatchers.startsWith("email.estimate."),
                 any(), any(java.util.Locale.class)))
                 .thenAnswer(inv -> inv.getArgument(0));

@@ -1,5 +1,7 @@
 package com.invoicebuilder.invoice;
 
+import com.invoicebuilder.common.exception.AppException;
+import com.invoicebuilder.common.exception.ErrorCode;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -33,7 +35,7 @@ public class InvoiceCalculator {
             BigDecimal lineAmount = gross.subtract(discount).setScale(SCALE, RoundingMode.HALF_UP);
             BigDecimal lineTax = lineAmount.multiply(taxRate).divide(HUNDRED, SCALE, RoundingMode.HALF_UP);
 
-            item.setAmount(lineAmount);
+            item.setAmount(storable(lineAmount));
             subtotal = subtotal.add(lineAmount);
             taxTotal = taxTotal.add(lineTax);
         }
@@ -45,11 +47,20 @@ public class InvoiceCalculator {
         }
 
         return new Totals(
-                subtotal.setScale(SCALE, RoundingMode.HALF_UP),
-                taxTotal.setScale(SCALE, RoundingMode.HALF_UP),
-                flatDiscount.setScale(SCALE, RoundingMode.HALF_UP),
-                total.setScale(SCALE, RoundingMode.HALF_UP)
+                storable(subtotal),
+                storable(taxTotal),
+                storable(flatDiscount),
+                storable(total)
         );
+    }
+
+    // Match NUMERIC(15,2) on invoice and invoice_line_item before preview or persistence.
+    private static BigDecimal storable(BigDecimal amount) {
+        BigDecimal rounded = amount.setScale(SCALE, RoundingMode.HALF_UP);
+        if (rounded.precision() > 15) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Invoice amount exceeds the supported precision");
+        }
+        return rounded;
     }
 
     private static BigDecimal nz(BigDecimal v) {

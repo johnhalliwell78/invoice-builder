@@ -60,7 +60,7 @@ public class Invoice {
 
     /** On an invoice: total of the credit notes issued against it. */
     @Column(name = "credited_amount", nullable = false, precision = 15, scale = 2)
-    private BigDecimal creditedAmount = BigDecimal.ZERO;
+    private BigDecimal creditedAmount = BigDecimal.ZERO.setScale(2);
 
     @Column(nullable = false, length = 3)
     private String currency;
@@ -245,7 +245,29 @@ public class Invoice {
     }
 
     public BigDecimal getAmountPaid() {
-        return amountPaid;
+        return amountPaid == null ? BigDecimal.ZERO : amountPaid;
+    }
+
+    /** Positive when owed, negative when a late capture leaves excess cash. */
+    private BigDecimal netBalance() {
+        if (docType != DocType.INVOICE) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal collectible = status == InvoiceStatus.CANCELLED ? BigDecimal.ZERO : total;
+        return collectible.subtract(getAmountPaid()).subtract(creditedAmount);
+    }
+
+    public boolean canMarkOverdue(LocalDate today) {
+        return docType == DocType.INVOICE && (status == InvoiceStatus.SENT || status == InvoiceStatus.VIEWED)
+                && dueDate.isBefore(today) && getAmountDue().signum() > 0;
+    }
+
+    public BigDecimal getAmountDue() {
+        return netBalance().max(BigDecimal.ZERO).setScale(2);
+    }
+
+    public BigDecimal getOverpayment() {
+        return netBalance().negate().max(BigDecimal.ZERO).setScale(2);
     }
 
     public void setAmountPaid(BigDecimal amountPaid) {

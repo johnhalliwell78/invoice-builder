@@ -11,8 +11,6 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
     List<Payment> findByInvoiceIdAndTenantIdOrderByPaidOnDescCreatedAtDesc(UUID invoiceId, UUID tenantId);
 
-    boolean existsByExternalId(String externalId);
-
     org.springframework.data.domain.Page<Payment> findByTenantId(
             UUID tenantId, org.springframework.data.domain.Pageable pageable);
 

@@ -103,6 +103,20 @@ class ExportServiceTest {
     }
 
     @Test
+    void balanceIncludesCreditAndShowsExcessSeparately() {
+        Invoice open = invoice();
+        open.setCreditedAmount(new BigDecimal("20.00"));
+        Invoice overpaid = invoice();
+        overpaid.setAmountPaid(new BigDecimal("119.00"));
+        overpaid.setCreditedAmount(new BigDecimal("10.00"));
+        when(invoiceRepository.search(eq(TENANT_ID), eq(DocType.INVOICE), any(), any(), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(open, overpaid), PageRequest.of(0, 500), 2));
+        String csv = exportInvoices();
+        assertThat(csv).contains("Amount paid,Credited,Overpayment,Balance")
+                .contains("19.00,20.00,0.00,80.00", "119.00,10.00,10.00,0.00");
+    }
+
+    @Test
     void aCustomerNameThatLooksLikeAFormulaCannotExecuteInASpreadsheet() {
         when(invoiceRepository.search(eq(TENANT_ID), eq(DocType.INVOICE), any(), any(), any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(invoice()), PageRequest.of(0, 500), 1));

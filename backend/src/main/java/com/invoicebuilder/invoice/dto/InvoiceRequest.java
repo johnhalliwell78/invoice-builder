@@ -5,6 +5,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import com.invoicebuilder.invoice.DocType;
@@ -17,15 +18,14 @@ import java.util.UUID;
 public record InvoiceRequest(
         @NotNull UUID customerId,
 
-        @Size(min = 3, max = 3) String currency,
+        @Size(min = 3, max = 3) @Pattern(regexp = "[A-Za-z]{3}") String currency,
 
         @NotNull LocalDate issueDate,
 
         @NotNull LocalDate dueDate,
 
         @NotEmpty(message = "Invoice must have at least one line item")
-        @Valid
-        List<LineItemRequest> lineItems,
+        List<@NotNull @Valid LineItemRequest> lineItems,
 
         @DecimalMin("0.00")
         @Digits(integer = 13, fraction = 2)

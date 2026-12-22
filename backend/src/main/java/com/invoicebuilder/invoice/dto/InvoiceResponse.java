@@ -1,8 +1,10 @@
 package com.invoicebuilder.invoice.dto;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.invoicebuilder.invoice.DocType;
 import com.invoicebuilder.invoice.Invoice;
 import com.invoicebuilder.invoice.InvoiceStatus;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -24,7 +26,9 @@ public record InvoiceResponse(
         BigDecimal discountAmount,
         BigDecimal total,
         BigDecimal amountPaid,
-        BigDecimal creditedAmount,
+        @JsonFormat(shape = JsonFormat.Shape.STRING) @Schema(type = "string", requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal creditedAmount,
+        @JsonFormat(shape = JsonFormat.Shape.STRING) @Schema(type = "string", requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal amountDue,
+        @JsonFormat(shape = JsonFormat.Shape.STRING) @Schema(type = "string", requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal overpayment,
         LocalDate issueDate,
         LocalDate dueDate,
         String notes,
@@ -55,6 +59,8 @@ public record InvoiceResponse(
                 i.getTotal(),
                 i.getAmountPaid(),
                 i.getCreditedAmount(),
+                i.getAmountDue(),
+                i.getOverpayment(),
                 i.getIssueDate(),
                 i.getDueDate(),
                 i.getNotes(),

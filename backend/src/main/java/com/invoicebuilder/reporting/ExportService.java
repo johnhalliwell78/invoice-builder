@@ -58,7 +58,7 @@ public class ExportService {
         UUID tenantId = TenantContext.require();
         try (CsvWriter csv = new CsvWriter(out)) {
             csv.writeRow("Number", "Status", "Customer", "Currency", "Issue date", "Due date",
-                    "Subtotal", "Tax", "Discount", "Total", "Amount paid", "Balance");
+                    "Subtotal", "Tax", "Discount", "Total", "Amount paid", "Credited", "Overpayment", "Balance");
 
             int page = 0;
             Page<Invoice> slice;
@@ -81,7 +81,9 @@ public class ExportService {
                             invoice.getDiscountAmount().toPlainString(),
                             invoice.getTotal().toPlainString(),
                             invoice.getAmountPaid().toPlainString(),
-                            invoice.getTotal().subtract(invoice.getAmountPaid()).toPlainString());
+                            invoice.getCreditedAmount().toPlainString(),
+                            invoice.getOverpayment().toPlainString(),
+                            invoice.getAmountDue().toPlainString());
                 }
                 csv.flush();
                 page++;
@@ -104,7 +106,7 @@ public class ExportService {
             do {
                 slice = paymentRepository.findByTenantId(tenantId,
                         PageRequest.of(page, PAGE_SIZE, Sort.by("paidOn").ascending()));
-                Map<UUID, Invoice> invoices = invoicesFor(slice);
+                Map<UUID, Invoice> invoices = invoicesFor(tenantId, slice);
                 // One query per page, not per payment.
                 Map<UUID, List<PaymentReversal>> reversals = reversalsFor(tenantId, slice);
                 for (Payment payment : slice) {
@@ -162,13 +164,13 @@ public class ExportService {
                 .collect(Collectors.groupingBy(PaymentReversal::getPaymentId));
     }
 
-    private Map<UUID, Invoice> invoicesFor(Page<Payment> slice) {
+    private Map<UUID, Invoice> invoicesFor(UUID tenantId, Page<Payment> slice) {
         Set<UUID> ids = slice.getContent().stream()
                 .map(Payment::getInvoiceId).collect(Collectors.toSet());
         if (ids.isEmpty()) {
             return Map.of();
         }
-        return invoiceRepository.findAllById(ids).stream()
+        return invoiceRepository.findByTenantIdAndIdIn(tenantId, ids).stream()
                 .collect(Collectors.toMap(Invoice::getId, i -> i));
     }
 }
