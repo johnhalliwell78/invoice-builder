@@ -44,3 +44,8 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+
+# Local planning notes
+/docs/private/
+/docs/prompts/codex-next-phase-roadmap.md
+/.superpowers/sdd/
