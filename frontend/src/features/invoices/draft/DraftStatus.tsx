@@ -19,6 +19,10 @@ export function DraftStatus({ editor }: { editor: Editor }) {
     if (outcome) status.current?.focus();
   }, [outcome]);
   const pending = editor.saving || context.unconfirmed;
+  const autoHint = {
+    off: editor.saving && context.automatic ? 'autoFinishing' : 'autoOff',
+    checking: 'reading', on: 'autoOn', paused: 'autoPaused', failed: 'autoFailed', manual: 'autoManual',
+  }[context.auto];
   const message = {
     customerMissing: context.docType === 'CREDIT_NOTE' ? 'creditCustomerMissing' : 'customerMissing',
     reading: 'reading', readFailed: 'readFailed', review: 'changed', closed: 'closed',
@@ -28,10 +32,24 @@ export function DraftStatus({ editor }: { editor: Editor }) {
 
   return (
     <>
+      {context.docType === 'INVOICE' && !editor.readOnly && (
+        <div className="mb-2 flex max-w-4xl flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+          <label className="inline-flex items-center gap-2 font-medium">
+            <input type="checkbox" className="size-4 accent-primary" disabled={!editor.canToggle}
+              aria-describedby="autosave-hint" checked={context.auto === 'on' || context.auto === 'checking'}
+              onChange={event => editor.toggleAuto(event.target.checked)} />
+            {t('draftEditor.autosave')}
+          </label>
+          <span id="autosave-hint" aria-live="polite" className="text-muted-foreground">
+            {t(`draftEditor.${autoHint}`)}
+          </span>
+        </div>
+      )}
       <div ref={status} tabIndex={-1} role="status" className="mb-3 text-sm text-muted-foreground">
         {editor.saving ? t('common.saving') : outcome?.sequence === context.sequence &&
             (phase === 'clean' || phase === 'dirty') ? t(`draftEditor.${outcome.label}`) :
-          phase === 'dirty' ? t('draftEditor.unsaved') : ''}
+          phase === 'dirty' ? t('draftEditor.unsaved') :
+            phase === 'clean' && context.automatic ? t('draftEditor.saved') : ''}
       </div>
       {message && (
         <div role="alert" className="mb-4 max-w-4xl space-y-2 rounded-md border p-3">

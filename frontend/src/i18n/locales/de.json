@@ -48,7 +48,15 @@
     "invalidReview": "Korrigiere die markierten Felder, um die Versionen zu vergleichen, oder verwirf deine Änderungen.",
     "applied": "Auswahl übernommen. Speichere den Entwurf, um die Änderungen zu bestätigen.",
     "accepted": "Aktuelle Version geladen. Es wurden keine Änderungen gespeichert.",
-    "maxLength": "Verwende höchstens {{limit}} Zeichen."
+    "maxLength": "Verwende höchstens {{limit}} Zeichen.",
+    "autosave": "Diesen Entwurf automatisch speichern",
+    "autoOff": "Standardmäßig aus. Gilt nur, solange dieser Entwurf geöffnet ist.",
+    "autoOn": "Automatisches Speichern ist aktiv. Änderungen werden nach zwei Sekunden Pause gespeichert.",
+    "autoPaused": "Automatisches Speichern pausiert. Prüfen Sie den Entwurf und aktivieren Sie die Option erneut.",
+    "autoFailed": "Entwurf konnte nicht geprüft werden. Aktivieren Sie das automatische Speichern für eine neue Prüfung.",
+    "autoManual": "Bestätigen Sie die aktuelle Version oder speichern Sie geprüfte Änderungen manuell, bevor Sie das automatische Speichern aktivieren.",
+    "autoFinishing": "Automatisches Speichern ist aus. Der letzte Speichervorgang kann noch abgeschlossen werden.",
+    "saved": "Alle Änderungen gespeichert"
   },
   "receivables": {
     "legacyBalance": "Bitte prüfen Sie den Währungscode „{{code}}“. Diese Beträge sind nicht in der Tabelle enthalten. Offen {{open}}, überfällig {{pastDue}}.",

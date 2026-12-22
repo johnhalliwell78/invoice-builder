@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { useActorRef, useSelector } from '@xstate/react';
 import { isAxiosError } from 'axios';
 import { ZodError } from 'zod';
@@ -28,6 +28,10 @@ type Snapshot = SnapshotFrom<typeof editorMachine>;
 function warn({ value, context }: Snapshot) {
   if (value === 'clean' || value === 'loading' || value === 'retired' || value === 'missing') return false;
   return context.sequence > 0 || value === 'saving' || value === 'validating' || context.unconfirmed;
+}
+
+function foreground() {
+  return document.visibilityState === 'visible' && navigator.onLine && onlineManager.isOnline();
 }
 
 function accessFailure(error: unknown) {
@@ -76,12 +80,32 @@ export function useDraftEditor(
 
   const blocker = useBlocker(useCallback(() => !!id && current() && warn(actor.getSnapshot()), [actor, current, id]));
   const leaving = useRef(false);
-  useLayoutEffect(() => { leaving.current = blocker.state !== 'unblocked'; }, [blocker.state]);
+  useLayoutEffect(() => {
+    leaving.current = blocker.state !== 'unblocked';
+    if (leaving.current) actor.send({ type: 'PAUSE' });
+  }, [actor, blocker.state]);
+
+  useEffect(() => {
+    if (!id || docType !== 'INVOICE') return;
+    const pause = () => actor.send({ type: 'PAUSE' });
+    const visibility = () => { if (!foreground()) pause(); };
+    const unsubscribe = onlineManager.subscribe(online => { if (!online) pause(); });
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('offline', pause);
+    window.addEventListener('pagehide', pause);
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('offline', pause);
+      window.removeEventListener('pagehide', pause);
+    };
+  }, [id, docType, actor]);
   const atRisk = !!id && warn(snapshot);
   useEffect(() => {
     if (!atRisk) return;
     function onUnload(event: BeforeUnloadEvent) {
       if (!current() || !warn(actor.getSnapshot())) return;
+      actor.send({ type: 'PAUSE' });
       event.preventDefault();
       event.returnValue = true;
     }
@@ -147,21 +171,60 @@ export function useDraftEditor(
     return () => controller.abort();
   }, [actor, current, phase, id]);
 
-  async function save() {
+  // A hidden tab or offline period may have outlived the draft it saw.
+  // Only an explicit opt-in starts this GET, never visibility or reconnect.
+  const checkingBase = context.auto === 'checking';
+  useEffect(() => {
+    if (!id || !checkingBase || !current()) return;
+    if (!foreground() || leaving.current) {
+      actor.send({ type: 'PAUSE' });
+      return;
+    }
+    const controller = new AbortController();
+    void getInvoice(id, controller.signal).then(
+      doc => {
+        if (!controller.signal.aborted && current()) {
+          if (foreground() && !leaving.current) actor.send({ type: 'CHECKED', doc });
+          else actor.send({ type: 'PAUSE' });
+        }
+      },
+      err => {
+        if (!controller.signal.aborted && current()) actor.send({ type: accessFailure(err) ?? 'CHECK_FAILED' });
+      },
+    );
+    return () => controller.abort();
+  }, [actor, current, checkingBase, id]);
+
+  async function save(automatic = false) {
     if (!id || !current() || leaving.current) return;
     const before = actor.getSnapshot();
-    if (!before.can({ type: 'SAVE' })) return;
+    if (automatic) {
+      if (before.value !== 'validating' || !before.context.automatic) return;
+      if (!foreground()) {
+        actor.send({ type: 'PAUSE' });
+        return;
+      }
+    } else if (!before.can({ type: 'SAVE' })) return;
     const { base, sequence } = before.context;
     if (!base) return;
     // Capture the body and precondition together before yielding for validation.
     const parsed = schema.safeParse(getValues());
-    actor.send({ type: 'SAVE' });
-    const valid = await trigger(undefined, { shouldFocus: true });
+    if (!automatic) actor.send({ type: 'SAVE' });
+    const valid = await trigger(undefined, { shouldFocus: !automatic });
     if (!current()) return;
     const checking = actor.getSnapshot();
-    if (checking.value !== 'validating' || checking.context.sequence !== sequence) return;
+    if (checking.value !== 'validating' || checking.context.sequence !== sequence ||
+        checking.context.automatic !== automatic) return;
+    if (automatic && (!foreground() || leaving.current)) {
+      actor.send({ type: 'PAUSE' });
+      return;
+    }
     if (!valid || !parsed.success) {
       actor.send({ type: 'INVALID', sequence });
+      return;
+    }
+    if (automatic && equivalent(parsed.data, fromInvoice(base))) {
+      actor.send({ type: 'UNCHANGED', sequence });
       return;
     }
     actor.send({ type: 'VALID', sequence });
@@ -188,8 +251,15 @@ export function useDraftEditor(
     }
     if (!current() || actor.getSnapshot().value !== 'saving') return;
     actor.send({ type: 'ACK', doc });
-    if (actor.getSnapshot().value === 'clean' && !leaving.current) onSaved(doc);
+    if (!automatic && actor.getSnapshot().value === 'clean' && !leaving.current) onSaved(doc);
   }
+
+  const runAutomaticSave = useEffectEvent(() => { void save(true); });
+  useEffect(() => {
+    if (phase === 'validating' && context.automatic) runAutomaticSave();
+    // The React 19.2 Effect Event reads current form values without restarting validation on render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, context.automatic, context.submitted]);
 
   function beginReview(): Review | undefined {
     const state = actor.getSnapshot();
@@ -226,7 +296,11 @@ export function useDraftEditor(
   }
 
   return {
-    phase, context, blocker, save, discard, apply, beginReview,
+    phase, context, blocker, save: () => save(), discard, apply, beginReview,
+    canToggle: snapshot.can({ type: 'ENABLE' }) || snapshot.can({ type: 'DISABLE' }),
+    toggleAuto: (enabled: boolean) => {
+      if (current() && !leaving.current) actor.send({ type: enabled ? 'ENABLE' : 'DISABLE' });
+    },
     rowsChanged: () => { if (id && current()) actor.send({ type: 'EDIT' }); },
     readOnly: phase === 'closed' || phase === 'exhausted' || phase === 'unavailable',
     loading: phase === 'loading' && !detail.isError,

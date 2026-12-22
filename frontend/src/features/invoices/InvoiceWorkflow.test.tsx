@@ -649,3 +649,106 @@ it('announces Apply exactly until the next real edit and never invents a change 
   expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
   expect(api.updateInvoice).toHaveBeenCalledTimes(1);
 });
+
+describe('invoice autosave', () => {
+  const toggle = () => screen.getByRole('checkbox', { name: 'Autosave this draft' });
+  const notes = () => screen.getByLabelText('Notes');
+  const changeNote = (value: string) => fireEvent.change(notes(), { target: { value } });
+  const advance = async (ms: number) => {
+    await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  };
+  async function start() {
+    vi.mocked(api.getInvoice).mockResolvedValue(draft());
+    open('/invoices/i1/edit');
+    await screen.findByDisplayValue('Design');
+    expect(toggle()).not.toBeChecked();
+    fireEvent.click(toggle());
+    await screen.findByText(/Autosave is on/);
+    expect(api.getInvoice).toHaveBeenCalledTimes(2);
+    vi.useFakeTimers();
+  }
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('waits two quiet seconds, sends the final values, and keeps focus on the form', async () => {
+    await start();
+    vi.mocked(api.updateInvoice).mockResolvedValueOnce(draft('1', { notes: '9' }));
+    notes().focus();
+    for (let i = 0; i < 10; i++) {
+      await advance(100);
+      changeNote(String(i));
+    }
+    await advance(1999);
+    expect(api.updateInvoice).not.toHaveBeenCalled();
+    await advance(1);
+    expect(api.updateInvoice).toHaveBeenCalledTimes(1);
+    expect(api.updateInvoice).toHaveBeenCalledWith('i1', '0', expect.objectContaining({ notes: '9' }));
+    expect(notes()).toHaveFocus();
+    expect(screen.getByText('All changes saved')).toBeInTheDocument();
+    await advance(5000);
+    expect(api.updateInvoice).toHaveBeenCalledTimes(1);
+  });
+
+  it('coalesces typing during a delayed PUT, carrying the acknowledged revision', async () => {
+    await start();
+    let done!: (doc: Invoice) => void;
+    vi.mocked(api.updateInvoice)
+      .mockImplementationOnce(() => new Promise(resolve => { done = resolve; }))
+      .mockResolvedValueOnce(draft('2', { notes: 'Final' }));
+    changeNote('First');
+    await advance(2000);
+    for (const value of ['New', 'Typing', 'Final']) {
+      changeNote(value);
+      await advance(2300);
+    }
+    expect(api.updateInvoice).toHaveBeenCalledTimes(1);
+    expect(api.updateInvoice).toHaveBeenCalledWith('i1', '0', expect.objectContaining({ notes: 'First' }));
+    await act(async () => {
+      done(draft('1', { notes: 'First' }));
+      await Promise.resolve();
+    });
+    expect(notes()).toHaveValue('Final');
+    await advance(1999);
+    expect(api.updateInvoice).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(api.updateInvoice).toHaveBeenLastCalledWith('i1', '1', expect.objectContaining({ notes: 'Final' }));
+    await advance(5000);
+    expect(api.updateInvoice).toHaveBeenCalledTimes(2);
+    expect(notes()).toHaveValue('Final');
+  });
+
+  it('ignores normalized no-ops and stops after invalid input without stealing focus', async () => {
+    await start();
+    const price = screen.getByLabelText('Unit price 1');
+    fireEvent.change(price, { target: { value: '050.0' } });
+    await advance(2300);
+    expect(api.updateInvoice).not.toHaveBeenCalled();
+    fireEvent.change(price, { target: { value: '' } });
+    notes().focus();
+    await advance(2300);
+    expect(notes()).toHaveFocus();
+    expect(toggle()).not.toBeChecked();
+    expect(screen.getByText(/Autosave paused/)).toBeVisible();
+    fireEvent.change(price, { target: { value: '60' } });
+    await advance(2300);
+    expect(api.updateInvoice).not.toHaveBeenCalled();
+  });
+
+  it('cancels a pending timer when disabled or submitted manually', async () => {
+    await start();
+    changeNote('First');
+    await advance(1900);
+    fireEvent.click(toggle());
+    await advance(2000);
+    expect(api.updateInvoice).not.toHaveBeenCalled();
+    fireEvent.click(toggle());
+    await advance(0);
+    await advance(1999);
+    vi.mocked(api.updateInvoice).mockRejectedValueOnce({ isAxiosError: true, response: { status: 400 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await advance(5000);
+    expect(api.updateInvoice).toHaveBeenCalledTimes(1);
+    expect(toggle()).not.toBeChecked();
+    expect(notes()).toHaveValue('First');
+  });
+});

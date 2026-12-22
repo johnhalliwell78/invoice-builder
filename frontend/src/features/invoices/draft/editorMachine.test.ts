@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createActor } from 'xstate';
 import { draft } from '@/test/drafts';
 import { editorMachine } from './editorMachine';
@@ -154,4 +154,105 @@ it.each([false, true])('agrees with the reducer on a delayed save (later edit %s
   const reference = steps.reduce(reduce, { changes: 0, dirty: false });
   expect(actor.getSnapshot().context.sequence).toBe(reference.changes);
   expect(actor.getSnapshot().value).toBe(reference.dirty ? 'dirty' : 'clean');
+});
+
+describe('opt-in draft autosave', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  function enabled() {
+    const actor = editor();
+    expect(vi.getTimerCount()).toBe(0);
+    actor.send({ type: 'ENABLE' });
+    expect(actor.getSnapshot().context.auto).toBe('checking');
+    vi.advanceTimersByTime(3000);
+    expect(actor.getSnapshot().value).toBe('dirty');
+    actor.send({ type: 'CHECKED', doc: draft() });
+    expect(actor.getSnapshot().context.auto).toBe('on');
+    return actor;
+  }
+
+  it('requires a full quiet period after the last of ten edits and coalesces typing during a PUT', () => {
+    const actor = enabled();
+    for (let i = 0; i < 10; i++) {
+      vi.advanceTimersByTime(100);
+      actor.send({ type: 'EDIT' });
+    }
+    vi.advanceTimersByTime(1999);
+    expect(actor.getSnapshot().value).toBe('dirty');
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(1);
+    expect(actor.getSnapshot().value).toBe('validating');
+    expect(actor.getSnapshot().context).toMatchObject({ submitted: 11, automatic: true });
+    actor.send({ type: 'VALID', sequence: 11 });
+    for (let i = 0; i < 10; i++) {
+      actor.send({ type: 'EDIT' });
+      vi.advanceTimersByTime(3000);
+      expect(actor.getSnapshot().value).toBe('saving');
+      expect(vi.getTimerCount()).toBe(0);
+    }
+    actor.send({ type: 'ACK', doc: draft('1') });
+    vi.advanceTimersByTime(2000);
+    expect(actor.getSnapshot().value).toBe('validating');
+    expect(actor.getSnapshot().context).toMatchObject({ submitted: 21, base: { draftRevision: '1' } });
+    actor.send({ type: 'VALID', sequence: 21 });
+    actor.send({ type: 'ACK', doc: draft('2') });
+    vi.advanceTimersByTime(4000);
+    expect(actor.getSnapshot().value).toBe('clean');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['SAVE', 'RETIRE', 'PAUSE', 'DISABLE'] as const)('cancels quiet time on %s', type => {
+    const actor = enabled();
+    vi.advanceTimersByTime(1999);
+    actor.send({ type });
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(2001);
+    expect(actor.getSnapshot().context.automatic).toBe(false);
+    expect(actor.getSnapshot().value).toBe(type === 'SAVE' ? 'validating' : type === 'RETIRE' ? 'retired' : 'dirty');
+  });
+
+  it('invalidates a validation on further input and pauses after a rejected one', () => {
+    const actor = enabled();
+    vi.advanceTimersByTime(2000);
+    actor.send({ type: 'EDIT' });
+    actor.send({ type: 'VALID', sequence: 1 });
+    expect(actor.getSnapshot().value).toBe('dirty');
+    vi.advanceTimersByTime(2000);
+    actor.send({ type: 'INVALID', sequence: 2 });
+    expect(actor.getSnapshot().value).toBe('invalid');
+    expect(actor.getSnapshot().context.auto).toBe('paused');
+    actor.send({ type: 'EDIT' });
+    vi.advanceTimersByTime(3000);
+    expect(actor.getSnapshot().value).toBe('dirty');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['ESTIMATE', 'CREDIT_NOTE', 'INVOICE'] as const)('excludes nonstandard or new %s', docType => {
+    const id = docType === 'INVOICE' ? '' : 'i1';
+    const actor = createActor(editorMachine, { input: { id, docType } }).start();
+    actor.send({ type: 'SERVER', doc: draft('0', { id, docType, creditedInvoiceId: 'source' }) });
+    actor.send({ type: 'EDIT' });
+    expect(actor.getSnapshot().value).toBe('dirty');
+    expect(actor.getSnapshot().can({ type: 'ENABLE' })).toBe(false);
+    actor.send({ type: 'ENABLE' });
+    vi.advanceTimersByTime(4000);
+    expect(actor.getSnapshot().context.auto).toBe('off');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps a resolved conflict manual until an explicit save has been acknowledged', () => {
+    const actor = enabled();
+    actor.send({ type: 'SERVER', doc: draft('1') });
+    expect(vi.getTimerCount()).toBe(0);
+    actor.send({ type: 'APPLY', revision: '1', sequence: 1 });
+    expect(actor.getSnapshot().can({ type: 'ENABLE' })).toBe(false);
+    vi.advanceTimersByTime(3000);
+    expect(actor.getSnapshot().value).toBe('dirty');
+    actor.send({ type: 'SAVE' });
+    actor.send({ type: 'VALID', sequence: 2 });
+    actor.send({ type: 'ACK', doc: draft('2') });
+    expect(actor.getSnapshot().can({ type: 'ENABLE' })).toBe(true);
+    expect(actor.getSnapshot().context.auto).toBe('off');
+  });
 });

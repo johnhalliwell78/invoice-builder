@@ -37,6 +37,7 @@ Counts below refer to whole suites at each milestone. Integration tests are incl
 | P7.3 | 344 | 114 | 358 | 28 | Delayed acknowledgement, late GET, lost response, navigation, account rotation and denied replay. Fixed malformed snapshots, removed customer handling, text limits and product lookup privacy. |
 | P7.4 | — | — | 384 | 29 | Three-way decisions, preview cancellation, repeated conflict, no PUT on Apply. Fixed missing tax and text fields, ambiguous customers, stale lists after accepting without PUT and retry of failed local totals. |
 | P7.5 | 345 | 115 | 387 | 39 | Independent issuers, closing races, stale money decisions, accessibility and the isolated example. Fixed false dirtiness, message validation and a stalled post-Send refresh. |
+| P7.6 · opt-in | — | — | 401 | 42 | 135 focused tests. Ten keystrokes, one update after two quiet seconds. A delayed first response plus later edits produced two updates with revisions 0 and 1. No auto-create, estimate or credit writes. |
 
 ### Manual release checks
 

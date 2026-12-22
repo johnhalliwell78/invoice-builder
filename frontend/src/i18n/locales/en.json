@@ -48,7 +48,15 @@
     "invalidReview": "Correct the highlighted fields to compare versions, or discard your edits.",
     "applied": "Choices applied. Save the draft to confirm your changes.",
     "accepted": "Latest version loaded. No changes were saved.",
-    "maxLength": "Use at most {{limit}} characters."
+    "maxLength": "Use at most {{limit}} characters.",
+    "autosave": "Autosave this draft",
+    "autoOff": "Off by default. Applies only while this editor is open.",
+    "autoOn": "Autosave is on. Changes save after two seconds of inactivity.",
+    "autoPaused": "Autosave paused. Check the draft and turn it back on to resume.",
+    "autoFailed": "Could not verify the draft. Turn autosave on to check again.",
+    "autoManual": "Confirm the latest version or save reviewed changes manually before enabling autosave.",
+    "autoFinishing": "Autosave is off. The last save may still finish.",
+    "saved": "All changes saved"
   },
   "receivables": {
     "legacyBalance": "Check the currency code “{{code}}”. These balances are separate from the table. Open {{open}}, past due {{pastDue}}.",

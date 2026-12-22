@@ -48,7 +48,15 @@
     "invalidReview": "Corrigez les champs signalés pour comparer les versions ou abandonnez vos modifications.",
     "applied": "Choix appliqués. Enregistrez le brouillon pour confirmer les modifications.",
     "accepted": "Dernière version chargée. Aucune modification enregistrée.",
-    "maxLength": "Limitez le texte à {{limit}} caractères."
+    "maxLength": "Limitez le texte à {{limit}} caractères.",
+    "autosave": "Enregistrer automatiquement ce brouillon",
+    "autoOff": "Désactivé par défaut. Ce choix vaut uniquement pour cette session d’édition.",
+    "autoOn": "Enregistrement automatique activé. Les modifications sont enregistrées après deux secondes d’inactivité.",
+    "autoPaused": "Enregistrement automatique en pause. Vérifiez le brouillon et réactivez cette option pour reprendre.",
+    "autoFailed": "Vérification du brouillon impossible. Réactivez l’enregistrement automatique pour réessayer.",
+    "autoManual": "Confirmez la dernière version ou enregistrez les modifications vérifiées avant d’activer l’enregistrement automatique.",
+    "autoFinishing": "Enregistrement automatique désactivé. La dernière sauvegarde peut encore aboutir.",
+    "saved": "Toutes les modifications sont enregistrées"
   },
   "receivables": {
     "legacyBalance": "Vérifiez le code de devise « {{code}} ». Ces montants sont séparés du tableau. Solde {{open}}, dont {{pastDue}} en retard.",
